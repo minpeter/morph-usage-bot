@@ -313,6 +313,26 @@ class WebTest(unittest.TestCase):
         self.assertIn("1 account ·", svg_single)
         self.assertNotIn("1 accounts", svg_single)
 
+        # Fixed tz_offset_min fallback when tz_iana is None (UTC+9)
+        ts = int(dt.datetime(2026, 12, 4, 0, 0, tzinfo=UTC).timestamp())
+        reset_ts = int(dt.datetime(2026, 12, 4, 3, 30, tzinfo=UTC).timestamp())
+        svg_fixed = web.build_state_svg({
+            "generated_at": ts,
+            "tz": "UTC+9",
+            "tz_iana": None,
+            "tz_offset_min": 540,
+            "accounts": [{
+                "email": "organization",
+                "status": "ok",
+                "groups": [{
+                    "name": "Ultra",
+                    "buckets": [{"window": "daily", "pct": 80, "disabled": False, "reset_ts": reset_ts}],
+                }],
+            }],
+        })
+        self.assertIn("1 account · 2026-12-04 09:00 (UTC+9)", svg_fixed)
+        self.assertIn("Fri 12:30", svg_fixed)
+
     def test_refresh_error_skips_cooldown(self):
         def failing_runner():
             raise OSError("boom")

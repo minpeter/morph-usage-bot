@@ -334,13 +334,22 @@ def _zone_from_iana(name):
     return zoneinfo.ZoneInfo(str(name))
 
 
+def _svg_tz(payload):
+    """Resolve the server tzinfo for SVG timestamps (IANA zone, else fixed tz_offset_min, else UTC)."""
+    try:
+        return _zone_from_iana(payload.get("tz_iana"))
+    except Exception:
+        pass
+    try:
+        offset_min = int(payload.get("tz_offset_min") or 0)
+        return dt.timezone(dt.timedelta(minutes=offset_min))
+    except (TypeError, ValueError):
+        return dt.timezone.utc
+
+
 def _svg_clock(ts, payload):
     """Locale-free HH:MM in the server's zone, for the share card."""
-    try:
-        tz_obj = _zone_from_iana(payload.get("tz_iana"))
-        moment = dt.datetime.fromtimestamp(int(ts), dt.timezone.utc).astimezone(tz_obj)
-    except Exception:
-        moment = dt.datetime.fromtimestamp(int(ts), dt.timezone.utc)
+    moment = dt.datetime.fromtimestamp(int(ts), dt.timezone.utc).astimezone(_svg_tz(payload))
     return moment.strftime("%a %H:%M")
 
 
@@ -365,12 +374,7 @@ def build_state_svg(payload, theme="dark"):
     width = 720
     height = header_h + row_h * max(1, len(accounts)) + 28
 
-    stamp = dt.datetime.fromtimestamp(payload.get("generated_at", 0), dt.timezone.utc)
-    try:
-        tz_obj = _zone_from_iana(payload.get("tz_iana"))
-        stamp = stamp.astimezone(tz_obj)
-    except Exception:
-        pass
+    stamp = dt.datetime.fromtimestamp(payload.get("generated_at", 0), dt.timezone.utc).astimezone(_svg_tz(payload))
     when = stamp.strftime("%Y-%m-%d %H:%M")
 
     best = next((a["email"] for a in accounts if a.get("status") in ("ok", "low")), None)

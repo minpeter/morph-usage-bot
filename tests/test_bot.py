@@ -446,6 +446,40 @@ class BotTest(unittest.TestCase):
             if previous is not None:
                 os.environ["MORPH_API_KEY"] = previous
 
+    def test_non_dict_http_errors_do_not_crash_probe_or_notifiers(self):
+        import io as _io
+        import unittest.mock as _mock
+        import urllib.error as _uerr
+
+        spec = bot.RATE_LIMIT_MODELS[0]
+        bot._runtime["morph_api_key"] = "sk-test-key"
+
+        def err_str_body(_req, timeout=None):
+            raise _uerr.HTTPError("https://api.morphllm.com/v1/chat/completions", 429, "Too Many Requests",
+                                  {}, _io.BytesIO(b'{"error": "upstream overloaded"}'))
+
+        with _mock.patch("urllib.request.urlopen", side_effect=err_str_body):
+            s1 = bot.fetch_rate_limit_sample(spec)
+        self.assertEqual(s1["status"], "capacity")
+        self.assertIn("upstream overloaded", s1["error"])
+
+        def err_list_body(_req, timeout=None):
+            raise _uerr.HTTPError("https://api.morphllm.com/v1/chat/completions", 502, "Bad Gateway",
+                                  {}, _io.BytesIO(b'["bad gateway"]'))
+
+        with _mock.patch("urllib.request.urlopen", side_effect=err_list_body):
+            s2 = bot.fetch_rate_limit_sample(spec)
+        self.assertEqual(s2["status"], "error")
+        self.assertEqual(s2["error"], "HTTP 502")
+
+        def notifier_null_params(_req, timeout=None):
+            raise _uerr.HTTPError("http://example/hook", 429, "Too Many Requests", {},
+                                  _io.BytesIO(b'{"parameters": null, "description": "slow down"}'))
+
+        with _mock.patch("urllib.request.urlopen", side_effect=notifier_null_params), \
+                _mock.patch("time.sleep", return_value=None):
+            self.assertFalse(bot._http_post_json("http://example/hook", {"text": "hi"}, "telegram"))
+
 
 if __name__ == "__main__":
     unittest.main()

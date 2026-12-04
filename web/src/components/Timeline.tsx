@@ -47,7 +47,7 @@ export function Timeline({
     [nowSec, tz, days]
   );
   const span = Math.max(1, endTs - nowSec);
-  const series = useMemo(() => projectAccountTotals(accounts, nowSec, days, 1800), [accounts, nowSec]);
+  const series = useMemo(() => projectAccountTotals(accounts, nowSec, days, 1800), [accounts, nowSec, days]);
 
   const shortTerm = items.filter((i) => i.window === "5h");
   const weekly = items.filter((i) => i.window !== "5h");

@@ -398,8 +398,12 @@ def fetch_rate_limit_sample(spec):
         e.close()
         message = "HTTP %d" % status
         try:
-            error = json.loads(raw).get("error", {})
-            message = error.get("message") or message
+            parsed = json.loads(raw)
+            error = parsed.get("error") if isinstance(parsed, dict) else None
+            if isinstance(error, dict):
+                message = error.get("message") or message
+            elif isinstance(error, str) and error.strip():
+                message = error.strip()
         except ValueError:
             pass
         return parse_rate_headers(spec, status=status, headers=headers, error=redact(message)[:240])
@@ -890,18 +894,21 @@ def _http_post_json(url, payload, label_name, check_telegram_ok=False):
         except urllib.error.HTTPError as e:
             hdr_retry = e.headers.get("Retry-After") if e.headers else None
             try:
-                err = json.loads(e.read().decode() or "{}")
+                parsed = json.loads(e.read().decode() or "{}")
+                err = parsed if isinstance(parsed, dict) else {}
             except Exception:
                 err = {}
             finally:
                 e.close()
             desc = err.get("description") or err.get("message") or e.reason
             if e.code == 429:
-                retry_after = (err.get("parameters", {}).get("retry_after")
+                params = err.get("parameters")
+                params = params if isinstance(params, dict) else {}
+                retry_after = (params.get("retry_after")
                                or err.get("retry_after") or hdr_retry or delay)
                 try:
                     wait = min(60, int(float(retry_after)) + 1)
-                except ValueError:
+                except (TypeError, ValueError):
                     wait = delay
             elif e.code < 500:
                 log("%s HTTP %d: %s (not retrying)" % (label_name, e.code, desc))
