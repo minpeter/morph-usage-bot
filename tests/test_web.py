@@ -279,6 +279,7 @@ class WebTest(unittest.TestCase):
         self.assertIn("image/svg+xml", headers.get("Content-Type", ""))
         self.assertTrue(body.lstrip().startswith("<svg"))
         self.assertIn("Morph Ultra", body)
+        self.assertIn("M16.5586 10.5", body)  # official filled brand mark, not the old loop
         self.assertIn("</svg>", body)
 
     def test_state_svg_light_theme_and_escaping(self):

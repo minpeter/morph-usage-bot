@@ -376,7 +376,7 @@ export default function App() {
       ? `${pct}% · ${fmtDeltaCompact(soonest - nowSec)} — Morph Ultra`
       : `${pct}% — Morph Ultra`;
     paintFavicon(pct, pct >= 20 ? "ok" : pct > 0 ? "warn" : "empty");
-  }, [data, pool.bestAccount, nowSec]);
+  }, [data, pool.bestAccount, nowSec, isDark]);
 
   // Keyboard shortcuts (disabled while detail dialog, modifier key, or input is active)
   useEffect(() => {
