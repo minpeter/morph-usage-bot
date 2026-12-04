@@ -1,0 +1,17 @@
+{
+  "name": "Morph Ultra Usage",
+  "short_name": "Morph Ultra",
+  "description": "Morph Ultra daily allowance and live rate-limit dashboard",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/morph.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
