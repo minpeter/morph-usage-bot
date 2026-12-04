@@ -5,7 +5,7 @@ RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN bun run build
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 WORKDIR /app
 RUN groupadd -r morphbot && useradd -r -g morphbot -d /var/lib/morph-usage-bot morphbot \
     && mkdir -p /var/lib/morph-usage-bot /etc/morph-usage-bot \
