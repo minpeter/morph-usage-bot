@@ -14,7 +14,9 @@ export interface TzConfig {
 }
 
 export function windowLabelEn(win: string): string {
-  return win === "5h" ? "5h" : "Weekly";
+  if (win === "5h") return "5h";
+  if (win === "daily") return "Daily";
+  return "Weekly";
 }
 
 export function shortEmail(email: string): string {
@@ -226,23 +228,35 @@ export function buildMidnightCalendar(
   return { startTs, endTs, bands, rangeLabel };
 }
 
-export function findBucket(acc: AccountUsage, groupKey: "gemini" | "claude", win: "5h" | "weekly"): Bucket | undefined {
-  const g = acc.groups.find((x) =>
-    groupKey === "gemini" ? x.name.toLowerCase().includes("gemini") : x.name.toLowerCase().includes("claude")
-  );
+export function findBucket(
+  acc: AccountUsage,
+  groupKey: "gemini" | "claude" | "ultra",
+  win: "5h" | "weekly" | "daily"
+): Bucket | undefined {
+  const g = acc.groups.find((x) => {
+    const name = x.name.toLowerCase();
+    if (groupKey === "gemini") return name.includes("gemini");
+    if (groupKey === "claude") return name.includes("claude");
+    return name.includes("ultra");
+  });
   return g?.buckets.find((b) => b.window === win);
 }
 
 export function accountScore(acc: AccountUsage): number {
   const gw = findBucket(acc, "gemini", "weekly")?.remaining ?? 0;
   const cw = findBucket(acc, "claude", "weekly")?.remaining ?? 0;
+  const uw = findBucket(acc, "ultra", "daily")?.remaining ?? 0;
   const g5 = findBucket(acc, "gemini", "5h");
   const c5 = findBucket(acc, "claude", "5h");
   const s5 = (g5 && !g5.disabled ? g5.remaining : 0) + (c5 && !c5.disabled ? c5.remaining : 0);
-  return gw * 2 + cw * 2 + s5;
+  return gw * 2 + cw * 2 + uw * 2 + s5;
 }
 
-export function bucketSortScore(acc: AccountUsage, groupKey: "gemini" | "claude", win: "5h" | "weekly"): number {
+export function bucketSortScore(
+  acc: AccountUsage,
+  groupKey: "gemini" | "claude" | "ultra",
+  win: "5h" | "weekly" | "daily"
+): number {
   const b = findBucket(acc, groupKey, win);
   if (!b || b.disabled) return -1;
   return b.remaining;
@@ -252,7 +266,7 @@ export function earliestResetTs(acc: AccountUsage): number {
   let min = Number.POSITIVE_INFINITY;
   for (const g of acc.groups) {
     for (const b of g.buckets) {
-      if (!b.disabled && b.reset_ts && (b.window === "weekly" || b.remaining < 0.99)) {
+      if (!b.disabled && b.reset_ts && ((b.window === "weekly" || b.window === "daily") || b.remaining < 0.99)) {
         if (b.reset_ts < min) min = b.reset_ts;
       }
     }
@@ -294,7 +308,7 @@ export function historyStats(points: [number, number][]): {
 
 export function windowElapsedPct(resetTs: number | null, win: string, nowSec: number): number | null {
   if (!resetTs) return null;
-  const totalSec = win === "5h" ? 5 * 3600 : 7 * 86400;
+  const totalSec = win === "5h" ? 5 * 3600 : win === "daily" ? 86400 : 7 * 86400;
   const left = Math.max(0, resetTs - nowSec);
   const elapsed = Math.max(0, Math.min(totalSec, totalSec - left));
   return Math.round((elapsed / totalSec) * 100);
@@ -364,14 +378,14 @@ export function computePoolStats(accounts: AccountUsage[]) {
   let bestAccount: AccountUsage | null = null;
   let bestScore = -1;
 
-  const buildModel = (key: "gemini" | "claude"): PoolModelSummary => {
+  const buildModel = (key: "gemini" | "claude" | "ultra"): PoolModelSummary => {
     let sumRem = 0;
     let usable = 0;
     let active5hCount = 0;
     let active5hSum = 0;
     const segments: PoolModelSummary["segments"] = [];
     for (const acc of accounts) {
-      const wk = findBucket(acc, key, "weekly");
+      const wk = findBucket(acc, key, key === "ultra" ? "daily" : "weekly");
       const b5 = findBucket(acc, key, "5h");
       const pct = wk && !wk.disabled ? wk.pct : 0;
       if (pct > 0) usable++;
@@ -411,6 +425,7 @@ export function computePoolStats(accounts: AccountUsage[]) {
     bestEmail: bestAccount?.email ?? null,
     gemini: buildModel("gemini"),
     claude: buildModel("claude"),
+    ultra: buildModel("ultra"),
   };
 }
 
@@ -438,15 +453,15 @@ export function usageVerdict(
   nowSec: number,
   tz: TzConfig
 ): { text: string; urgent: boolean } {
-  if (!acc) return { text: "No weekly quota left on any account — waiting for a reset", urgent: true };
+  if (!acc) return { text: "No quota left on any account — waiting for a reset", urgent: true };
 
   const weekly = acc.groups
     .flatMap((g) => g.buckets)
-    .filter((b) => b.window === "weekly" && !b.disabled && b.pct > 0)
+    .filter((b) => (b.window === "weekly" || b.window === "daily") && !b.disabled && b.pct > 0)
     .sort((a, b) => a.pct - b.pct);
 
   if (weekly.length === 0) {
-    return { text: "No weekly quota left — waiting for a reset", urgent: true };
+    return { text: "No quota left — waiting for a reset", urgent: true };
   }
 
   const tightest = weekly[0];
@@ -550,7 +565,7 @@ export function burnBasisSecs(accounts: AccountUsage[]): number {
   let minSpan: number | null = null;
   for (const acc of accounts) {
     for (const g of acc.groups) {
-      const wk = g.buckets.find((b) => b.window === "weekly" && !b.disabled);
+      const wk = g.buckets.find((b) => (b.window === "weekly" || b.window === "daily") && !b.disabled);
       if (!wk || !wk.history || wk.history.length < 2) continue;
       const span = wk.history[wk.history.length - 1][0] - wk.history[0][0];
       if (span <= 0) continue;
@@ -594,7 +609,7 @@ export function projectAccountTotals(
   return accounts.map((acc) => {
     const buckets = acc.groups
       .flatMap((g) => g.buckets)
-      .filter((b) => b.window === "weekly" && !b.disabled)
+      .filter((b) => (b.window === "weekly" || b.window === "daily") && !b.disabled)
       .map((b) => ({ pct: b.pct, rate: ratePerHour(b), reset: b.reset_ts }));
     const valueAt = (ts: number) => {
       let best = 0;
@@ -724,7 +739,7 @@ function weeklyDrivers(accounts: AccountUsage[]): Driver[] {
   for (const acc of accounts) {
     const weekly = acc.groups
       .flatMap((g) => g.buckets)
-      .filter((b) => b.window === "weekly" && !b.disabled)
+      .filter((b) => (b.window === "weekly" || b.window === "daily") && !b.disabled)
       .sort((a, b) => b.pct - a.pct);
     const wk = weekly[0];
     if (!wk) continue;

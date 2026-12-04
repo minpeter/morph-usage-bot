@@ -1,1 +1,50 @@
-{"conversation_id":"","status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t4%\t2026-12-08T05:59:27Z\nGemini Models\tFive Hour Limit Remaining\t68%\t2026-12-02T11:59:27Z\nClaude and GPT models\tWeekly Limit Remaining\t11%\t2026-12-08T03:34:49Z\nClaude and GPT models\tFive Hour Limit Remaining\t42%\t2026-12-02T10:20:51Z\n","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"command":{"name":"usage","data":{"description":"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon)","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","description":"You have used some of your weekly limit, it will fully refresh in 5 days, 20 hours.","window":"weekly","remaining_fraction":0.03534768894314766,"reset_time":"2026-12-08T05:59:27Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","description":"You have used some of your 5-hour limit, it will fully refresh in 2 hours, 32 minutes.","window":"5h","remaining_fraction":0.6807130575180054,"reset_time":"2026-12-02T11:59:27Z"}]},{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","description":"You have used some of your weekly limit, it will fully refresh in 5 days, 18 hours.","window":"weekly","remaining_fraction":0.10733935981988907,"reset_time":"2026-12-08T03:34:49Z"},{"id":"3p-5h","name":"Five Hour Limit Remaining","description":"You have used some of your 5-hour limit, it will fully refresh in 53 minutes.","window":"5h","remaining_fraction":0.4194045066833496,"reset_time":"2026-12-02T10:20:51Z"}]}]}}}
+{
+  "account": "organization",
+  "currency": "USD",
+  "start": "2026-12-01",
+  "end": "2026-12-02",
+  "total": {
+    "spend": 0,
+    "requests": 48,
+    "inputTokens": 1000000,
+    "cachedInputTokens": 800000,
+    "outputTokens": 25000
+  },
+  "days": [
+    {
+      "date": "2026-12-02",
+      "spend": 0,
+      "requests": 20,
+      "inputTokens": 500000,
+      "cachedInputTokens": 400000,
+      "outputTokens": 15000,
+      "models": [
+        {
+          "model": "DeepSeek V4.1 Flash",
+          "includedInPlan": true,
+          "spend": 0,
+          "requests": 12,
+          "inputTokens": 300000,
+          "cachedInputTokens": 250000,
+          "outputTokens": 9000
+        },
+        {
+          "model": "Kimi K3.1 Pro",
+          "includedInPlan": true,
+          "spend": 0,
+          "requests": 8,
+          "inputTokens": 200000,
+          "cachedInputTokens": 150000,
+          "outputTokens": 6000
+        }
+      ]
+    }
+  ],
+  "models": [],
+  "ultraDailyAllowance": {
+    "date": "2026-12-02",
+    "limit": 70,
+    "spent": 35,
+    "resetsAt": "2026-12-03T00:00:00.000Z"
+  }
+}

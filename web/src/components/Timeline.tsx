@@ -40,12 +40,13 @@ export function Timeline({
   tz: TzConfig;
   onSelectAccount: (email: string) => void;
 }) {
+  const isDaily = accounts.some((acc) => acc.groups.some((g) => g.buckets.some((b) => b.window === "daily")));
+  const days = isDaily ? 1 : 7;
   const { endTs, bands, rangeLabel } = useMemo(
-    () => buildMidnightCalendar(nowSec, tz),
-    [nowSec, tz]
+    () => buildMidnightCalendar(nowSec, tz, days),
+    [nowSec, tz, days]
   );
   const span = Math.max(1, endTs - nowSec);
-  const days = 7;
   const series = useMemo(() => projectAccountTotals(accounts, nowSec, days, 1800), [accounts, nowSec]);
 
   const shortTerm = items.filter((i) => i.window === "5h");
@@ -65,7 +66,7 @@ export function Timeline({
     const events = (rescues.get(acc.email) ?? []).sort((a, b) => a.reset_ts - b.reset_ts);
     const weeklyBuckets = acc.groups
       .flatMap((g) => g.buckets.map((b) => ({ group: g.name, bucket: b })))
-      .filter((x) => x.bucket.window === "weekly" && !x.bucket.disabled)
+      .filter((x) => (x.bucket.window === "weekly" || x.bucket.window === "daily") && !x.bucket.disabled)
       .sort((a, b) => b.bucket.pct - a.bucket.pct);
     const dimmer = weeklyBuckets[0] ?? null;
     const dryTs = dimmer ? bucketDryTs(dimmer.bucket, nowSec) : null;
@@ -80,7 +81,7 @@ export function Timeline({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-baseline gap-2.5">
           <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            This week
+            {isDaily ? "Today" : "This week"}
           </h2>
           <span className="text-xs text-muted-foreground tnum">{rangeLabel}</span>
           <span
@@ -91,6 +92,10 @@ export function Timeline({
           </span>
         </div>
         <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+          {isDaily ? (
+            <span>Resets at 00:00 UTC</span>
+          ) : (
+            <>
           <span className="inline-flex items-center gap-1.5">
             <ModelGlyph kind="gemini" className="h-3.5 w-3.5 text-foreground" />
             <span>Gemini</span>
@@ -106,6 +111,8 @@ export function Timeline({
             />
             <span>Weekend</span>
           </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -167,7 +174,7 @@ export function Timeline({
             <div />
             <div className="relative h-full">
               {bands.map((band) =>
-                band.isWeekend ? (
+                !isDaily && band.isWeekend ? (
                   <span
                     key={`${band.key}-weekend`}
                     className="absolute inset-y-0 bg-foreground/[0.028] dark:bg-foreground/[0.055]"
@@ -225,7 +232,7 @@ export function Timeline({
                   key={acc.email}
                   type="button"
                   onClick={() => onSelectAccount(acc.email)}
-                  aria-label={`${shortEmail(acc.email)}. Weekly ${pct} percent${
+                  aria-label={`${shortEmail(acc.email)}. ${isDaily ? "Daily" : "Weekly"} ${pct} percent${
                     events.length ? `. Resets ${events.map((e) => `${e.group} ${formatResetClock(e.reset_ts, nowSec, tz)}`).join(", ")}` : ""
                   }. Open account details.`}
                   className="group relative -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-1 gap-2 rounded-lg px-2 py-3 text-left transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:grid-cols-[132px_1fr_140px] md:items-center md:gap-5"
@@ -284,7 +291,6 @@ export function Timeline({
                       </svg>
 
                       {events.map((ev, evIdx) => {
-                        const isClaude = ev.group.toLowerCase().includes("claude");
                         const posPct = Math.max(
                           1,
                           Math.min(99, ((ev.reset_ts - nowSec) / span) * 100)
@@ -301,7 +307,7 @@ export function Timeline({
                         return (
                           <span
                             key={`${ev.group}-${ev.window}`}
-                            title={`${ev.group} weekly resets ${formatResetClock(ev.reset_ts, nowSec, tz)}`}
+                            title={`${ev.group} resets ${formatResetClock(ev.reset_ts, nowSec, tz)}`}
                             className={cn(
                               "absolute -translate-y-1/2 -translate-x-1/2",
                               ev.pct <= 0
@@ -314,7 +320,7 @@ export function Timeline({
                             }}
                           >
                             <ModelGlyph
-                              kind={isClaude ? "claude" : "gemini"}
+                              kind={modelKind(ev.group)}
                               className="h-3.5 w-3.5 drop-shadow-[0_0_2px_var(--background)]"
                             />
                           </span>
@@ -324,7 +330,7 @@ export function Timeline({
 
                     {/* Narrow screens: no plot, so keep the refills as inline chips */}
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] md:hidden">
-                      {events.length === 0 && <span className="text-muted-foreground">no weekly refill scheduled</span>}
+                      {events.length === 0 && <span className="text-muted-foreground">no refill scheduled</span>}
                       {events.map((ev) => (
                         <span key={`${ev.group}-${ev.window}`} className="inline-flex items-center gap-1 tnum">
                           <ModelGlyph

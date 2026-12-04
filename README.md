@@ -1,179 +1,132 @@
-# agy-usage-bot
+# morph-usage-bot
 
-[![CI](https://github.com/minpeter/agy-usage-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/minpeter/agy-usage-bot/actions/workflows/ci.yml)
+[![CI](https://github.com/minpeter/morph-usage-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/minpeter/morph-usage-bot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
-[![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
+![No runtime dependencies](https://img.shields.io/badge/runtime_dependencies-0-brightgreen.svg)
 
-Lightweight, dependency-free **multi-account** Google Antigravity (`agy`) quota notifier for **Telegram**, **Discord**, and **Slack**.
+Morph Ultra daily-allowance dashboard and notifier for **Telegram**, **Discord**, and **Slack**. Hard-forked from [agy-usage-bot](https://github.com/minpeter/agy-usage-bot), with the collector, data model, UI, deployment paths, and services made independent.
 
-Runs standalone via `systemd` timers on any Linux VPS, VM, Raspberry Pi, or Proxmox LXC container — no always-on daemon, ~0 MB idle RAM, pure Python 3 stdlib.
+Uses Morph's official, read-only [`GET /api/v1/account/usage`](https://docs.morphllm.com/api-reference/endpoint/account-usage-get) endpoint. No inference request is made, so monitoring consumes no tokens.
 
-## Features
+## What it shows
 
-- **Native `agy usage --json`**: Fast (~1 s), read-only, zero LLM tokens consumed, no IDE required.
-- **Multi-account with auto email detection**: Isolates each Google account under `/var/lib/agy-usage-bot/accounts/` (`HOME` + `XDG_CONFIG_HOME`) and reads `id_token_email` automatically.
-- **Multi-channel notifications**: Send to **Telegram**, **Discord Webhook**, and/or **Slack Webhook** (individually or all at once).
-- **Signal, not noise**:
-  - Compact 3-line-per-account formatting (great on mobile lock screens).
-  - Burn rate (`-14%/h`, `-12%/d`) computed from a 24h rolling history when actively consuming.
-  - **1-hour pre-reset reminders** via an independent 5-minute timer.
-  - Smart anti-spam: suppresses meaningless `5h` buckets when weekly quota is exhausted (`<1%`), ignores epoch `1970-01-01` dummy reset times, hysteresis prevents jitter re-alerts, and single transient fetch errors don't spam the channel.
-- **Built-in Web Dashboard (`web.py` + `web/`)**: Open-canvas React + Geist LAN dashboard (served statically by stdlib `web.py`, with inline HTML fallback) featuring:
-  - a one-sentence “use this account now” verdict, plus **runway in hours** (`21% ≈8h 04m left`) so quota is not an abstract percentage;
-  - **one timeline instead of two**: every account gets a row carrying its weekly burn-down, its refills and the exact clock times on a single 7-day axis. Model marks sit on the curve they caused, so a refill that does not change the account's usable quota looks like one. The line is the healthiest weekly bucket (shared 0-100 scale, so rows compare), the reset times are the only precise text, and the row header states the near-term verdict (`runs dry Sat 02:02` / `empty until Mon 08:50`);
-  - Weekly-first quota bars with target pace markers & depletion forecasts, continuous-grid real-midnight Reset Schedule with official Gemini/Claude model marks, weekend columns and a compact mobile rail;
-  - a **live favicon gauge** so the browser tab alone shows what is left;
-  - Dark/Light/System theme, URL-synced views, JSON API (`/api/usage`, `/healthz`), SVG share card (`/state.svg`), and CSRF-protected rate-limited manual refresh (`POST /api/refresh`).
-- **i18n & Timezone**: English (`BOT_LANG=en`, default) and Korean (`BOT_LANG=ko`), any IANA timezone (`TZ=Asia/Seoul`, `America/New_York`, `UTC`) or `TZ_OFFSET`.
+- **Shared Ultra daily allowance**: remaining percentage and USD-equivalent amount, the official limit/spent values, burn rate, predicted depletion, and the next `00:00 UTC` reset.
+- **Honest model breakdown**: requests, uncached input, cached input, output tokens, and cache share per model. The shared allowance is not duplicated into fake per-model quotas.
+- **Month-to-date totals**: actual spend (included Ultra usage is `$0`), requests, and tokens.
+- **24-hour timeline only**: past and projected allowance depletion with the exact daily refill. It deliberately does not extrapolate unreported future weekly resets.
+- **Polished web UI**: light/dark/system themes, live favicon gauge, detail history, shareable `/state.svg`, JSON/health endpoints, and cooldown-limited manual refresh.
 
-### Web Dashboard
+## Notifications
 
-![AGY Quota Web Dashboard](docs/dashboard.png)
+- First successful poll
+- Remaining allowance crosses **20% / 10% / 5%** (per-cycle hysteresis)
+- One reminder **1 hour before** the daily reset, checked every 5 minutes
+- Allowance resets
+- One daily summary after `DAILY_HOUR` (default `09:00` local time)
+- Consecutive fetch errors, with credentials redacted from every notification
 
-### Example Notification Output
+Otherwise the bot stays quiet.
+
+Example:
 
 ```text
-AGY · 12/03 09:00
-
-alice@gmail.com
-Gemini: 5h 68% (-18%/h · 12:30) · Weekly 82% (-12%/d · 12/08 15:00)
-Claude·GPT: 5h 100% · Weekly 100%
-
-bob@gmail.com
-Gemini: Weekly 0% (12/08 14:59 · 5d5h)
-Claude·GPT: Weekly 0% (12/08 12:34 · 5d3h)
+Morph Ultra · organization · 12/04 21:00
+Ultra Daily 36% (-2.5%/h · 12/05 09:00 · 12h00m)
 ```
 
-## Notification Policy
+## Quick start
 
-| Trigger | Action |
-|---|---|
-| First run per account | Post |
-| Bucket drops below `20%` / `10%` / `5%` (with per-cycle hysteresis) | Post immediately (affected account only) |
-| `<= 1 hour` before reset (weekly `< 95%`; `5h` only if `< 20%` and weekly `>= 1%`) | Post once per reset (`agy-usage-remind.timer`, every 5 min) |
-| Bucket resets (weekly always; `5h` only if `< 20%` before reset) | Post immediately (affected account only) |
-| First run after `DAILY_HOUR` (default `09:00` local TZ) each day | Combined summary for all accounts |
-| Otherwise | Stay quiet |
-
-## Quick Start (Any Linux Server / VPS)
-
-Prerequisites: `python3` (3.9+), `systemd`, and the Antigravity CLI (`agy`) installed (e.g. `/usr/local/bin/agy`).
+Requirements: Linux with `python3` 3.9+ and systemd, a [Morph API key](https://www.morphllm.com/dashboard/api-keys), and at least one notification target.
 
 ```bash
-git clone https://github.com/minpeter/agy-usage-bot.git
-cd agy-usage-bot
-
+git clone https://github.com/minpeter/morph-usage-bot.git
+cd morph-usage-bot
 cp .env.example config.env
-# Edit config.env with your Telegram bot token+chat_id, Discord webhook, or Slack webhook
-$EDITOR config.env
+$EDITOR config.env                 # MORPH_API_KEY + Telegram/Discord/Slack
+
+cd web
+bun install --frozen-lockfile
+bun run build
+cd ..
 
 sudo ENV_FILE=./config.env ./install.sh
+sudo -u morphbot /opt/morph-usage-bot/poll.sh --force
 ```
 
-Add one or more Antigravity accounts (interactive OAuth login, stored in isolated `0700`/`0600` directories):
+The dashboard listens on `127.0.0.1:8788` by default. Set `WEB_HOST=0.0.0.0` to expose it on a trusted LAN, and consider `WEB_BASIC_AUTH` outside one.
+
+## Proxmox / SSH deployment
 
 ```bash
-sudo -u agybot /opt/agy-usage-bot/agy-accounts add
-sudo -u agybot /opt/agy-usage-bot/agy-accounts list
-```
-
-Test delivery and trigger an immediate poll:
-
-```bash
-sudo -u agybot /opt/agy-usage-bot/bot.py --test
-sudo -u agybot /opt/agy-usage-bot/poll.sh --force
-```
-
-## Remote Deploy (Proxmox CT / SSH Host)
-
-If you manage a Proxmox LXC container or remote Linux server over SSH:
-
-```bash
-export CT_EXEC='ssh pve pct exec 105 -- bash -s'   # or 'ssh root@10.0.0.5 bash -s'
+export CT_EXEC='ssh pve pct exec 114 -- bash -s'
+# Or: export CT_EXEC='ssh root@10.0.0.5 bash -s'
 export ENV_FILE=/path/to/config.env
-./deploy.sh ct
+
+./deploy.sh ct       # install/update
+./deploy.sh test     # poll once + health check
 ./deploy.sh status
 ```
 
-Manage accounts remotely:
+Deployment is idempotent. Services and data are independent of the AGY bot:
 
-```bash
-ssh -t pve 'pct exec 105 -- runuser -u agybot -- /opt/agy-usage-bot/agy-accounts add'
-ssh pve 'pct exec 105 -- runuser -u agybot -- /opt/agy-usage-bot/agy-accounts list'
-ssh pve 'pct exec 105 -- runuser -u agybot -- /opt/agy-usage-bot/agy-accounts remove user@gmail.com'
+```text
+/opt/morph-usage-bot/{bot.py,web.py,poll.sh,web-dist/}
+/etc/morph-usage-bot/config.env                  # mode 0600
+/var/lib/morph-usage-bot/state.json
+morph-usage-poll.{service,timer}                 # every 30 minutes
+morph-usage-remind.{service,timer}               # every 5 minutes
+morph-usage-web.service
 ```
 
-### Share the current state
+## API
 
-`GET /state.svg` renders the live snapshot as a standalone SVG (no browser, no
-fonts to fetch, stdlib only) — drop it in Telegram, a wiki, or a README:
+- `GET /api/usage` — sanitized dashboard state
+- `GET /healthz` — `{"ok":true}`
+- `POST /api/refresh` — polls Morph; 60-second cooldown and CSRF guard
+- `GET /state.svg` — dark share card; `?theme=light` also available
 
-```bash
-curl -s http://10.10.10.40:8787/state.svg -o state.svg          # dark
-curl -s 'http://10.10.10.40:8787/state.svg?theme=light' -o l.svg  # light
-```
+The `accounts[].morph` object contains the whitelisted `total`, `days`, `models`, and `ultraDailyAllowance` metrics. Unknown API response fields and credentials are not persisted.
 
 ## Configuration
 
-See [`.env.example`](.env.example) for all options:
-
-| Variable | Default | Description |
+| Variable | Default | Purpose |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | — | Telegram Bot API token from `@BotFather` |
-| `TELEGRAM_CHAT_ID` | — | Target Telegram chat / group / channel ID |
-| `DISCORD_WEBHOOK_URL` | — | Discord incoming webhook URL |
-| `SLACK_WEBHOOK_URL` | — | Slack incoming webhook URL |
-| `BOT_LANG` | `en` | Message language (`en` or `ko`) |
-| `TZ` | `UTC` | IANA timezone (e.g. `Asia/Seoul`, `America/New_York`) |
-| `TZ_OFFSET` | — | Numeric UTC offset in hours (e.g. `+9`, `-5`) if `TZ` is unset |
-| `DAILY_HOUR` | `9` | Local hour (`0–23`) for daily summary |
-| `POLL_INTERVAL_MIN` | `30` | Minutes between polls — keep in sync with `agy-usage-poll.timer`; the dashboard shows the next sync from this |
-| `WEB_HOST` | `127.0.0.1` | Web dashboard bind address (`0.0.0.0` for LAN) |
-| `WEB_PORT` | `8787` | Web dashboard port |
-| `WEB_BASIC_AUTH` | — | Optional `user:password` HTTP Basic Auth |
+| `MORPH_API_KEY` | — | **Required.** Morph bearer token for account usage |
+| `MORPH_ACCOUNT_LABEL` | `organization` | Display label; it is not fetched from private account details |
+| `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | — | Telegram destination |
+| `DISCORD_WEBHOOK_URL` | — | Optional Discord destination |
+| `SLACK_WEBHOOK_URL` | — | Optional Slack destination |
+| `BOT_LANG` | `en` | Notification language, `en` or `ko` |
+| `TZ` | `UTC` | IANA timezone for messages and the dashboard |
+| `TZ_OFFSET` | — | Numeric UTC offset when `TZ` is unset |
+| `DAILY_HOUR` | `9` | Local hour for the daily summary |
+| `POLL_INTERVAL_MIN` | `30` | Poll cadence displayed in the UI |
+| `WEB_HOST` | `127.0.0.1` | Listen address |
+| `WEB_PORT` | `8788` | Listen port |
+| `WEB_BASIC_AUTH` | — | Optional `user:password` for HTTP Basic Auth |
 
-## Architecture
-
-```text
- Linux host / Proxmox CT
- ┌──────────────────────────────────────────────────────────────────────┐
- │ agy-usage-poll.timer (30 min)  ──▶ /opt/agy-usage-bot/bot.py         │
- │   └ --poll-accounts: iterates /var/lib/agy-usage-bot/accounts/*/     │
- │     with isolated HOME + XDG_CONFIG_HOME (reads id_token_email)      │
- │     └ agy --log-file /dev/null usage --json ──▶ Telegram/Discord/Slack│
- │                                                                      │
- │ agy-usage-remind.timer (5 min) ──▶ /opt/agy-usage-bot/bot.py         │
- │   └ --check-reminders (scans all accounts in state.json)             │
- │                                                                      │
- │ Credentials (mode 0700/0600, owned by agybot):                       │
- │   • /var/lib/agy-usage-bot/accounts/<email>/.gemini/.../oauth-token  │
- │   • /etc/agy-usage-bot/config.env                                    │
- └──────────────────────────────────────────────────────────────────────┘
-```
-
-## Web Dashboard Development
-
-`web.py` serves pre-built static assets from `web-dist/` (or `web/dist/`) and falls back to an inline HTML dashboard when no bundle is present. To build the React + Vite + Geist UI before running `./install.sh` or `./deploy.sh ct`:
+## Development and tests
 
 ```bash
+bash -n deploy.sh install.sh
+python3 -m unittest discover -s tests -v
+
 cd web
-bun install
+bun install --frozen-lockfile
+bun test
+bunx tsc --noEmit
 bun run build
 ```
 
-For local hot-reload against a running `web.py` instance:
+For Vite hot reload against a local backend:
 
 ```bash
-VITE_API_TARGET=http://127.0.0.1:8787 bun run dev
+MORPH_BOT_ENV=./config.env MORPH_BOT_STATE=/tmp/morph-state.json python3 web.py
+VITE_API_TARGET=http://127.0.0.1:8788 bun run dev
 ```
 
-## Tests
-
-```bash
-python3 -m unittest discover -s tests -v
-cd web && bun test && bunx tsc --noEmit
-```
+Morph's current-day figures refresh approximately every 30 minutes; the default poll cadence intentionally matches it. The allowance's `spent` value is **USD-equivalent usage at API list prices**, not the amount charged to the subscription. See [Ultra Plan & Rate Limits](https://docs.morphllm.com/ultra-plan) for Morph's current plan semantics.
 
 ## License
 

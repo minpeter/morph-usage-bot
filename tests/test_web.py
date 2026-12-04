@@ -101,7 +101,7 @@ class WebTest(unittest.TestCase):
 
         code, hdrs, html_body = self.req("/")
         self.assertEqual(code, 200)
-        self.assertIn("Antigravity", html_body)
+        self.assertIn("Morph", html_body)
         self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
 
     def test_api_usage_and_no_secret_leak(self):
@@ -156,7 +156,7 @@ class WebTest(unittest.TestCase):
         assets = os.path.join(dist, "assets")
         os.makedirs(assets)
         with open(os.path.join(dist, "index.html"), "w") as f:
-            f.write("<!doctype html><title>AGY Usage SPA</title><div id=root></div>")
+            f.write("<!doctype html><title>Morph Usage SPA</title><div id=root></div>")
         with open(os.path.join(assets, "app.js"), "w") as f:
             f.write("console.log('ok');")
 
@@ -166,7 +166,7 @@ class WebTest(unittest.TestCase):
 
         code, _, body = self.req("/")
         self.assertEqual(code, 200)
-        self.assertIn("AGY Usage SPA", body)
+        self.assertIn("Morph Usage SPA", body)
 
         code_js, hdrs_js, body_js = self.req("/assets/app.js")
         self.assertEqual(code_js, 200)
@@ -191,6 +191,36 @@ class WebTest(unittest.TestCase):
         )
         self.assertEqual(code_csrf, 403)
         self.assertEqual(self.refresh_calls, 0)
+
+    def test_morph_daily_allowance_and_metrics_payload(self):
+        now = dt.datetime.now(UTC)
+        now_ts = int(now.timestamp())
+        reset = (now + dt.timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        sample = json.load(open(os.path.join(HERE, "sample_usage.json")))
+        state = {"version": 2, "accounts": {"organization": {
+            "email": "organization",
+            "last_seen": now_ts,
+            "buckets": {"ultra-daily": {
+                "label": "Ultra Daily", "window": "daily", "remaining": 0.5,
+                "reset": reset, "disabled": False,
+            }},
+            "history": {"ultra-daily": [[now_ts - 3600, 0.60, reset], [now_ts, 0.50, reset]]},
+            "morph": sample,
+        }}}
+        bot.save_state(bot.STATE_FILE, state)
+        code, _, body = self.req("/api/usage")
+        self.assertEqual(code, 200)
+        data = json.loads(body)
+        account = data["accounts"][0]
+        self.assertEqual(account["email"], "organization")
+        self.assertEqual(account["status"], "ok")
+        self.assertEqual(account["groups"][0]["name"], "Ultra")
+        bucket = account["groups"][0]["buckets"][0]
+        self.assertEqual(bucket["window"], "daily")
+        self.assertEqual(bucket["pct"], 50)
+        self.assertEqual(bucket["rate"], "-10%/h")
+        self.assertEqual(account["morph"]["total"]["requests"], 48)
+        self.assertEqual(data["upcoming_resets"][0]["window"], "daily")
 
     def test_pending_null_remaining_rate_numeric_and_uncapped_resets(self):
         now = dt.datetime.now(UTC)
@@ -237,7 +267,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("image/svg+xml", headers.get("Content-Type", ""))
         self.assertTrue(body.lstrip().startswith("<svg"))
-        self.assertIn("Antigravity", body)
+        self.assertIn("Morph Ultra", body)
         self.assertIn("</svg>", body)
 
     def test_state_svg_light_theme_and_escaping(self):

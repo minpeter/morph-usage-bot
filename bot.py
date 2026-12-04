@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""agy-usage-bot: multi-account Google Antigravity (`agy`) quota notifier.
+"""morph-usage-bot: Morph Ultra daily allowance and usage notifier.
 
 Posts quota updates to Telegram, Discord, and/or Slack. Dependency-free (Python 3.9+ stdlib).
 
-    bot.py --poll-accounts             # poll all accounts under AGY_ACCOUNTS_DIR
-    bot.py --poll-accounts --force     # poll all accounts and post combined snapshot
-    bot.py --poll-accounts --dry-run   # poll all accounts and print, send nothing
+    bot.py --poll-accounts             # fetch the configured Morph account
+    bot.py --poll-accounts --force     # fetch and post a full snapshot
+    bot.py --poll-accounts --dry-run   # fetch and print, send nothing
     bot.py --check-reminders           # check state.json for <=1h reset alerts
-    agy usage --json | bot.py          # single-account stdin mode
+    morph-api-key credential helper    # any JSON API response can also be piped to stdin
     bot.py --test                      # send a "bot online" test message
 
 Config (env file or environment variables; see .env.example):
-    AGY_BOT_ENV         env file path (default /etc/agy-usage-bot/config.env,
-                        falls back to /etc/agy-usage-bot/telegram.env)
-    AGY_BOT_STATE       state file path (default /var/lib/agy-usage-bot/state.json)
-    AGY_ACCOUNTS_DIR    isolated account homes (default /var/lib/agy-usage-bot/accounts)
-    AGY_BIN             path to agy binary (default /usr/local/bin/agy)
+    MORPH_BOT_ENV       env file path (default /etc/morph-usage-bot/config.env)
+    MORPH_BOT_STATE     state file path (default /var/lib/morph-usage-bot/state.json)
+    MORPH_API_KEY       API key used for /api/v1/account/usage
+    MORPH_ACCOUNT_LABEL display name (default "organization")
     TELEGRAM_BOT_TOKEN  Telegram bot token (with TELEGRAM_CHAT_ID)
     TELEGRAM_CHAT_ID    Telegram target chat/channel/group ID
     DISCORD_WEBHOOK_URL Discord incoming webhook URL
@@ -28,8 +27,8 @@ Config (env file or environment variables; see .env.example):
 Posting policy:
     * first run per account                        -> post
     * a bucket drops below 20% / 10% / 5% left     -> post immediately (with hysteresis)
-    * a bucket resets (weekly always; 5h if <20%)  -> post immediately
-    * <= 1 hour before reset (weekly<95%, 5h<20%)  -> post once per reset
+    * the daily allowance resets                    -> post immediately
+    * <= 1 hour before reset when below 95% left   -> post once per reset
     * first run after DAILY_HOUR each day          -> combined daily summary
 Exit codes: 0 ok, 1 notification failed, 2 bad/failed input, 3 config error.
 """
@@ -40,7 +39,6 @@ import html
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import urllib.error
@@ -52,13 +50,12 @@ except ImportError:  # Python 3.8 fallback
     ZoneInfo = None
 
 DEFAULT_ENV_PATHS = (
-    "/etc/agy-usage-bot/config.env",
-    "/etc/agy-usage-bot/telegram.env",
+    "/etc/morph-usage-bot/config.env",
+    "/etc/morph-usage-bot/telegram.env",
 )
-ENV_FILE = os.environ.get("AGY_BOT_ENV", "")
-STATE_FILE = os.environ.get("AGY_BOT_STATE", "/var/lib/agy-usage-bot/state.json")
-ACCOUNTS_DIR = os.environ.get("AGY_ACCOUNTS_DIR", "/var/lib/agy-usage-bot/accounts")
-AGY_BIN = os.environ.get("AGY_BIN", "/usr/local/bin/agy")
+ENV_FILE = os.environ.get("MORPH_BOT_ENV", "")
+STATE_FILE = os.environ.get("MORPH_BOT_STATE", "/var/lib/morph-usage-bot/state.json")
+MORPH_API_BASE = os.environ.get("MORPH_API_BASE", "https://api.morphllm.com").rstrip("/")
 API_BASE = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
 
 DAILY_SLACK_SECS = 3 * 3600  # a recent full post already counts as the daily one
@@ -77,15 +74,16 @@ RATE_WINDOW_5H = 2 * 3600
 RATE_WINDOW_WEEKLY = 24 * 3600
 HISTORY_MAX = 48  # up to 24h of 30-min samples per bucket
 MAX_STDIN_BYTES = 1024 * 1024
-AGY_TIMEOUT = 60
+MORPH_TIMEOUT = 30
 SEND_ATTEMPTS = 4
 HTTP_TIMEOUT = 20
 
-TOKEN_REL = os.path.join(".gemini", "antigravity-cli", "antigravity-oauth-token")
+MORPH_USAGE_PATH = "/api/v1/account/usage"
 
 STRINGS = {
     "en": {
         "weekly": "Weekly",
+        "daily": "Daily",
         "disabled": "disabled",
         "soon": "soon",
         "reset_word": "reset",
@@ -93,11 +91,12 @@ STRINGS = {
         "remind_header": "Reset in 1h",
         "remind_line": "{prefix}{label}: {when} (in {delta} · <b>{pct}%</b> left)",
         "fetch_failed": "Fetch failed",
-        "fetch_hint": "(check agy login status on the host)",
-        "online": "✅ <b>AGY usage bot online</b>\n{when}",
+        "fetch_hint": "(check MORPH_API_KEY on the host)",
+        "online": "✅ <b>Morph Ultra bot online</b>\n{when}",
     },
     "ko": {
         "weekly": "주간",
+        "daily": "일일",
         "disabled": "비활성",
         "soon": "곧",
         "reset_word": "리셋",
@@ -105,8 +104,8 @@ STRINGS = {
         "remind_header": "리셋 1시간 전",
         "remind_line": "{prefix}{label}: {when} ({delta} 후 · 잔여 <b>{pct}%</b>)",
         "fetch_failed": "조회 실패",
-        "fetch_hint": "(서버의 agy 로그인 상태를 확인하세요)",
-        "online": "✅ <b>AGY usage bot online</b>\n{when}",
+        "fetch_hint": "(서버의 MORPH_API_KEY를 확인하세요)",
+        "online": "✅ <b>Morph Ultra bot online</b>\n{when}",
     },
 }
 
@@ -115,6 +114,8 @@ _runtime = {
     "lang": "en",
     "tz": dt.timezone.utc,
     "daily_hour": DEFAULT_DAILY_HOUR,
+    "morph_api_key": "",
+    "morph_account_label": "organization",
 }
 
 
@@ -128,12 +129,16 @@ def tz_now(now):
     return now.astimezone(_runtime["tz"])
 
 
+def redact(value):
+    text = str(value)
+    for secret in _secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    return text
+
+
 def log(msg):
-    msg = str(msg)
-    for s in _secrets:
-        if s:
-            msg = msg.replace(s, "***")
-    print("agy-usage-bot: " + msg, file=sys.stderr)
+    print("morph-usage-bot: " + redact(msg), file=sys.stderr)
 
 
 # ----------------------------------------------------------------- config
@@ -205,6 +210,10 @@ def get_config(quiet=False):
         if val and val not in _secrets:
             _secrets.append(val)
 
+    _runtime["morph_api_key"] = get("MORPH_API_KEY")
+    _runtime["morph_account_label"] = get("MORPH_ACCOUNT_LABEL", "organization").strip() or "organization"
+    _remember_secret(_runtime["morph_api_key"])
+
     notifiers = []
     tg_token = get("TELEGRAM_BOT_TOKEN")
     tg_chat = get("TELEGRAM_CHAT_ID")
@@ -232,75 +241,33 @@ def get_config(quiet=False):
     return notifiers
 
 
-# --------------------------------------------------------------- accounts
-def read_account_email(account_dir):
-    """Read ONLY id_token_email from an account home; never expose token values."""
-    token_path = os.path.join(account_dir, TOKEN_REL)
-    try:
-        with open(token_path) as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            email = str(data.get("id_token_email") or "").strip().lower()
-            if email:
-                return email
-    except (OSError, ValueError):
-        pass
-    return os.path.basename(account_dir.rstrip(os.sep)).lower()
-
-
+# --------------------------------------------------------------- account
 def discover_accounts(accounts_dir=None):
-    """Return sorted list of {'id', 'email', 'dir', 'slug'} for all authenticated accounts."""
-    base = accounts_dir if accounts_dir is not None else ACCOUNTS_DIR
-    if not os.path.isdir(base):
+    """Return the single account represented by the configured Morph API key."""
+    if not _runtime.get("morph_api_key"):
         return []
-    found = []
-    seen_emails = set()
-    for name in sorted(os.listdir(base)):
-        if name.startswith("."):
-            continue
-        full = os.path.join(base, name)
-        if not os.path.isdir(full):
-            continue
-        if not os.path.isfile(os.path.join(full, TOKEN_REL)):
-            continue
-        email = read_account_email(full)
-        key = email.lower()
-        if key in seen_emails:
-            log("warning: duplicate account directory for %s (%s), skipping" % (email, name))
-            continue
-        seen_emails.add(key)
-        found.append({"id": email, "email": email, "dir": full, "slug": name})
-    found.sort(key=lambda a: a["email"].lower())
-    return found
+    label = _runtime["morph_account_label"]
+    return [{"id": label, "email": label, "dir": label, "slug": label}]
 
 
-def fetch_account_usage(account_dir):
-    """Run `agy --log-file /dev/null usage --json` in an isolated account home."""
-    env = {
-        k: v for k, v in os.environ.items()
-        if k not in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "GEMINI_HOME")
-    }
-    env["HOME"] = account_dir
-    env["XDG_CONFIG_HOME"] = os.path.join(account_dir, ".config")
-    env["AGY_ACP_FORCE_FILE_STORAGE"] = "1"
-    env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+def fetch_account_usage(account_dir=None):
+    """Fetch month-to-date usage and today's shared Ultra daily allowance."""
+    key = _runtime.get("morph_api_key")
+    if not key:
+        return "MORPH_API_KEY is not configured"
+    req = urllib.request.Request(
+        MORPH_API_BASE + MORPH_USAGE_PATH,
+        headers={"Authorization": "Bearer " + key, "User-Agent": "morph-usage-bot/1.0"},
+    )
     try:
-        proc = subprocess.run(
-            [AGY_BIN, "--log-file", "/dev/null", "usage", "--json"],
-            capture_output=True, text=True, timeout=AGY_TIMEOUT, env=env,
-        )
-    except subprocess.TimeoutExpired:
-        return "agy usage failed (timeout after %ds)" % AGY_TIMEOUT
-    except OSError as e:
-        return "agy usage failed (%s)" % (e.strerror or e)
-    err = (proc.stderr or "").strip()
-    if err:
-        log("agy stderr (%s): %s" % (os.path.basename(account_dir), err[:300].replace("\n", " ")))
-    out = proc.stdout or ""
-    if proc.returncode != 0 or not out.strip():
-        snippet = (out.strip() or err)[:200]
-        return "agy usage failed (exit %d) %s" % (proc.returncode, snippet)
-    return out
+        with urllib.request.urlopen(req, timeout=MORPH_TIMEOUT) as response:
+            return response.read(MAX_STDIN_BYTES + 1).decode("utf-8")
+    except urllib.error.HTTPError as e:
+        snippet = e.read(500).decode("utf-8", "replace")
+        e.close()
+        return "Morph usage failed (HTTP %d) %s" % (e.code, snippet)
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return "Morph usage failed (%s)" % getattr(e, "reason", e)
 
 
 # ---------------------------------------------------------------- parsing
@@ -315,12 +282,71 @@ def parse_time(s):
         return None
 
 
+def morph_report(data):
+    """Map Morph's shared USD allowance onto the existing quota-bucket policy."""
+    allowance = data.get("ultraDailyAllowance")
+    if not isinstance(allowance, dict):
+        raise ValueError("Morph Ultra daily allowance is unavailable for this API key")
+    try:
+        limit = float(allowance["limit"])
+        spent = float(allowance["spent"])
+        reset = parse_time(allowance["resetsAt"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("invalid ultraDailyAllowance in Morph response")
+    if limit <= 0 or spent < 0 or not reset:
+        raise ValueError("invalid Ultra limit/spend/reset values")
+    remaining = min(1.0, max(0.0, (limit - spent) / limit))
+    return {
+        "status": "SUCCESS",
+        "command": {"data": {"groups": [{
+            "name": "Ultra",
+            "buckets": [{
+                "id": "ultra-daily",
+                "name": "Daily allowance",
+                "window": "daily",
+                "remaining_fraction": remaining,
+                "reset_time": allowance["resetsAt"],
+                "disabled": False,
+            }],
+        }]}},
+    }
+
+
+def sanitize_morph_usage(data):
+    """Whitelist the public dashboard metrics; never persist incidental response fields."""
+    count_keys = ("spend", "requests", "inputTokens", "cachedInputTokens", "outputTokens")
+
+    def counts(obj):
+        return {k: obj.get(k, 0) for k in count_keys}
+
+    def model(obj):
+        out = {"model": obj.get("model", "unknown"), "includedInPlan": bool(obj.get("includedInPlan"))}
+        out.update(counts(obj))
+        return out
+
+    return {
+        "account": data.get("account", "organization"),
+        "currency": data.get("currency", "USD"),
+        "start": data.get("start"),
+        "end": data.get("end"),
+        "total": counts(data.get("total", {})),
+        "days": [
+            dict({"date": day.get("date"), "models": [model(m) for m in day.get("models", [])]}, **counts(day))
+            for day in data.get("days", []) if isinstance(day, dict)
+        ],
+        "models": [model(m) for m in data.get("models", []) if isinstance(m, dict)],
+        "ultraDailyAllowance": data.get("ultraDailyAllowance"),
+    }
+
+
 def parse_report(data):
     """-> list of {"name", "buckets": [{id,name,window,remaining,reset,disabled}]}; raises ValueError."""
     if not isinstance(data, dict):
         raise ValueError("input is not a JSON object")
+    if "ultraDailyAllowance" in data:
+        data = morph_report(data)
     if str(data.get("status", "SUCCESS")).upper() != "SUCCESS":
-        raise ValueError("agy status=%s: %s" % (data.get("status"), str(data.get("response", ""))[:200]))
+        raise ValueError("Morph status=%s: %s" % (data.get("status"), str(data.get("response", ""))[:200]))
     groups = []
     try:
         for g in data["command"]["data"]["groups"]:
@@ -341,7 +367,7 @@ def parse_report(data):
     except (KeyError, TypeError):
         groups = _parse_tsv(str(data.get("response", "")))
     if not any(g["buckets"] for g in groups):
-        raise ValueError("no usage buckets found: %s" % str(data.get("response", ""))[:200])
+        raise ValueError("no usage buckets found in Morph response")
     # If weekly is effectively exhausted (<1%, rounds to 0%), 5h quota is unusable;
     # suppress 5h so tiny API float drift (e.g. weekly 0.0034) cannot spam 5h alerts.
     for g in groups:
@@ -387,10 +413,8 @@ def level(remaining):
 
 def short_group(name):
     low = name.lower()
-    if "gemini" in low:
-        return "Gemini"
-    if "claude" in low and "gpt" in low:
-        return "Claude·GPT"
+    if "ultra" in low:
+        return "Ultra"
     return name
 
 
@@ -399,6 +423,8 @@ def window_label(window, fallback=""):
         return "5h"
     if window == "weekly":
         return tr("weekly")
+    if window == "daily":
+        return tr("daily")
     return window or fallback
 
 
@@ -408,10 +434,7 @@ def label(group, bucket):
 
 def fallback_label(bid, stored=None):
     std = {
-        "gemini-5h": "Gemini 5h",
-        "gemini-weekly": "Gemini %s" % tr("weekly"),
-        "3p-5h": "Claude·GPT 5h",
-        "3p-weekly": "Claude·GPT %s" % tr("weekly"),
+        "ultra-daily": "Ultra %s" % tr("daily"),
     }.get(bid)
     return std or stored or bid
 
@@ -424,6 +447,8 @@ def already_reminded(state, bid, reset_dt):
 def infer_window(bid, info=None):
     if info and info.get("window"):
         return info["window"]
+    if "daily" in bid:
+        return "daily"
     return "5h" if ("5h" in bid or "five" in bid.lower()) else "weekly"
 
 
@@ -587,7 +612,7 @@ def _format_groups(groups, now, rates=None):
         ordered = sorted(g["buckets"], key=lambda x: 0 if x["window"] == "5h" else 1)
         active = [b for b in ordered if not b.get("disabled")]
         if not active:
-            lines.append("%s: %s" % (html.escape(short_group(g["name"])), tr("disabled")))
+            lines.append("%s %s" % (html.escape(short_group(g["name"])), tr("disabled")))
             continue
         single = len(active) == 1
         parts = []
@@ -601,13 +626,13 @@ def _format_groups(groups, now, rates=None):
                 parts.append("%s <b>%d%%</b> (%s)" % (w, pct, " · ".join(meta_parts)))
             else:
                 parts.append("%s <b>%d%%</b>" % (w, pct))
-        lines.append("%s: %s" % (html.escape(short_group(g["name"])), " · ".join(parts)))
+        lines.append("%s %s" % (html.escape(short_group(g["name"])), " · ".join(parts)))
     return lines
 
 
 def format_message(groups, reasons, now, rates=None, email=None):
     loc = tz_now(now)
-    head = "<b>AGY</b>"
+    head = "<b>Morph Ultra</b>"
     if email:
         head += " · %s" % html.escape(email)
     head += " · %s" % loc.strftime("%m/%d %H:%M")
@@ -623,7 +648,7 @@ def format_multi_message(entries, now):
         e = entries[0]
         return format_message(e["groups"], e["reasons"], now, rates=e.get("rates"), email=e["email"])
     loc = tz_now(now)
-    out = ["<b>AGY</b> · %s" % loc.strftime("%m/%d %H:%M")]
+    out = ["<b>Morph Ultra</b> · %s" % loc.strftime("%m/%d %H:%M")]
     for e in entries:
         out.append("")
         sub = "<b>%s</b>" % html.escape(e["email"])
@@ -639,10 +664,10 @@ def format_reminder_message(due, now):
     loc = tz_now(now)
     emails = sorted({item.get("email") for item in due if item.get("email")})
     if len(emails) == 1:
-        head = "<b>AGY</b> · %s · %s · ⏰ %s" % (
+        head = "<b>Morph Ultra</b> · %s · %s · ⏰ %s" % (
             html.escape(emails[0]), loc.strftime("%m/%d %H:%M"), tr("remind_header"))
     else:
-        head = "<b>AGY</b> · %s · ⏰ %s" % (loc.strftime("%m/%d %H:%M"), tr("remind_header"))
+        head = "<b>Morph Ultra</b> · %s · ⏰ %s" % (loc.strftime("%m/%d %H:%M"), tr("remind_header"))
     out = [head]
     show_email = len(emails) > 1
     for item in due:
@@ -674,7 +699,7 @@ def _http_post_json(url, payload, label_name, check_telegram_ok=False):
         wait = delay
         try:
             req = urllib.request.Request(
-                url, body, {"Content-Type": "application/json", "User-Agent": "agy-usage-bot/1.0"})
+                url, body, {"Content-Type": "application/json", "User-Agent": "morph-usage-bot/1.0"})
             with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
                 raw = r.read()
             if check_telegram_ok:
@@ -730,6 +755,8 @@ def send_slack(webhook_url, text):
 
 def send_notifications(notifiers, text):
     """Send to all configured channels; return True if every channel succeeded."""
+    # API errors can echo credentials. Redact centrally so no notifier can leak one.
+    text = redact(text)
     all_ok = True
     for n in notifiers:
         kind = n["type"]
@@ -860,7 +887,7 @@ def _bad_input_snippet(raw, exc):
         return "empty input"
     if stripped.startswith("{"):
         return str(exc)
-    return "agy output: " + stripped[:200]
+    return "Morph API: " + stripped[:200]
 
 
 def _handle_fetch_error(notifiers, acc_state, raw, exc, now, dry_run=False, email=None):
@@ -874,8 +901,8 @@ def _handle_fetch_error(notifiers, acc_state, raw, exc, now, dry_run=False, emai
     is_auth_err = any(k in low_snip for k in ("sign in", "login", "auth", "credential", "token"))
     if ((streak >= FAIL_STREAK_ALERT or is_auth_err)
             and now.timestamp() - acc_state.get("last_error_alert", 0) >= ERROR_ALERT_SECS):
-        prefix = ("<b>AGY</b> · %s · ⚠️ %s" % (html.escape(email), tr("fetch_failed"))
-                  if email else "<b>AGY</b> · ⚠️ %s" % tr("fetch_failed"))
+        prefix = ("<b>Morph Ultra</b> · %s · ⚠️ %s" % (html.escape(email), tr("fetch_failed"))
+                  if email else "<b>Morph Ultra</b> · ⚠️ %s" % tr("fetch_failed"))
         msg = "%s\n%s\n%s" % (prefix, html.escape(snippet[:200]), tr("fetch_hint"))
         if send_notifications(notifiers, msg):
             acc_state["last_error_alert"] = int(now.timestamp())
@@ -945,18 +972,18 @@ def check_reminders(notifiers, now, dry_run=False):
 
 
 def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
-    """Poll all accounts under ACCOUNTS_DIR and send combined/event notifications."""
+    """Poll the configured Morph account and emit event notifications."""
     accounts = discover_accounts()
     if not accounts:
-        log("no authenticated accounts found in %s" % ACCOUNTS_DIR)
+        log("MORPH_API_KEY is not configured")
         return 3
     fetcher = fetcher or fetch_account_usage
 
     poll_lock = None
     if not dry_run:
         os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
-        # Serialize concurrent polls (e.g. timer + manual web refresh) so two agy processes
-        # never touch the same account HOME/OAuth token simultaneously, without blocking reminders.
+        # Serialize concurrent polls (timer + manual web refresh) so notifications
+        # and history writes cannot race, without blocking reminders.
         poll_lock = open(STATE_FILE + ".poll.lock", "a")
         fcntl.flock(poll_lock, fcntl.LOCK_EX)
 
@@ -986,7 +1013,10 @@ def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
                 acc_state = state["accounts"].setdefault(email, {"email": email})
                 acc_state["email"] = email
                 try:
-                    groups = parse_report(json.loads(raw))
+                    raw_data = json.loads(raw)
+                    groups = parse_report(raw_data)
+                    if isinstance(raw_data, dict) and "ultraDailyAllowance" in raw_data:
+                        acc_state["morph"] = sanitize_morph_usage(raw_data)
                 except ValueError as e:
                     any_error = True
                     _handle_fetch_error(notifiers, acc_state, raw, e, now, dry_run=dry_run, email=email)
@@ -1129,10 +1159,10 @@ def main(argv=None):
     ap.add_argument("--check-reminders", action="store_true",
                     help="check saved state for buckets resetting within 1 hour")
     ap.add_argument("--poll-accounts", action="store_true",
-                    help="poll all accounts in AGY_ACCOUNTS_DIR and send notifications")
+                    help="poll the configured Morph account and send notifications")
     args = ap.parse_args(argv)
     if not args.test and not args.check_reminders and not args.poll_accounts and sys.stdin.isatty():
-        ap.error("pipe `agy usage --json` into stdin (or use --poll-accounts / --check-reminders / --test)")
+        ap.error("pipe Morph usage JSON into stdin (or use --poll-accounts / --check-reminders / --test)")
     return run(args)
 
 

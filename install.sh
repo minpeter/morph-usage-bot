@@ -1,150 +1,119 @@
 #!/usr/bin/env bash
-# Direct installer for any Linux server / VPS / VM / Raspberry Pi (systemd).
-#
-#   sudo ./install.sh                    # uses ./config.env or creates /etc/agy-usage-bot/config.env
-#   sudo ENV_FILE=/path/to/config.env ./install.sh
+# Direct installer for any systemd Linux host.
+#   sudo ENV_FILE=./config.env ./install.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AGY_USER="${AGY_USER:-agybot}"
-AGY_BIN="${AGY_BIN:-$(command -v agy || echo /usr/local/bin/agy)}"
+BOT_USER="${BOT_USER:-morphbot}"
 ENV_FILE="${ENV_FILE:-}"
-
 die() { echo "install: $*" >&2; exit 1; }
-[ "$(id -u)" -eq 0 ] || die "run as root (e.g. sudo ./install.sh)"
+
+[ "$(id -u)" -eq 0 ] || die "run as root"
 command -v python3 >/dev/null || die "python3 is required"
 command -v systemctl >/dev/null || die "systemd is required"
-[ -x "$AGY_BIN" ] || die "agy binary not found at $AGY_BIN (install Antigravity CLI first or set AGY_BIN=...)"
+id "$BOT_USER" >/dev/null 2>&1 || \
+  useradd --system --user-group --home /var/lib/morph-usage-bot --create-home --shell /usr/sbin/nologin "$BOT_USER"
 
-id "$AGY_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$AGY_USER"
-if ! runuser -u "$AGY_USER" -- test -x "$AGY_BIN"; then
-  die "$AGY_USER cannot execute $AGY_BIN (install agy into /usr/local/bin/agy with mode 755)"
-fi
-
-# Install scripts (root-owned)
-install -d -m 755 -o root -g root /opt/agy-usage-bot
-install -m 755 -o root -g root "$HERE/bot.py" /opt/agy-usage-bot/bot.py
-install -m 755 -o root -g root "$HERE/agy-accounts.py" /opt/agy-usage-bot/agy-accounts
-install -m 755 -o root -g root "$HERE/web.py" /opt/agy-usage-bot/web.py
-if [ -f "$HERE/web/dist/index.html" ]; then
-  rm -rf /opt/agy-usage-bot/web-dist.new /opt/agy-usage-bot/web-dist.old
-  cp -r "$HERE/web/dist" /opt/agy-usage-bot/web-dist.new
-  chown -R root:root /opt/agy-usage-bot/web-dist.new
-  chmod -R a+rX /opt/agy-usage-bot/web-dist.new
-  [ -d /opt/agy-usage-bot/web-dist ] && mv /opt/agy-usage-bot/web-dist /opt/agy-usage-bot/web-dist.old || true
-  mv /opt/agy-usage-bot/web-dist.new /opt/agy-usage-bot/web-dist
-  rm -rf /opt/agy-usage-bot/web-dist.old
-fi
-
-cat > /opt/agy-usage-bot/poll.sh <<EOF
+install -d -m 755 -o root -g root /opt/morph-usage-bot
+install -m 755 -o root -g root "$HERE/bot.py" /opt/morph-usage-bot/bot.py
+install -m 755 -o root -g root "$HERE/web.py" /opt/morph-usage-bot/web.py
+cat > /opt/morph-usage-bot/poll.sh <<'POLL'
 #!/usr/bin/env bash
 set -euo pipefail
-export AGY_BIN="$AGY_BIN"
-exec /opt/agy-usage-bot/bot.py --poll-accounts "\$@"
-EOF
-chmod 755 /opt/agy-usage-bot/poll.sh
-chown root:root /opt/agy-usage-bot/poll.sh
+exec /opt/morph-usage-bot/bot.py --poll-accounts "$@"
+POLL
+chown root:root /opt/morph-usage-bot/poll.sh
+chmod 755 /opt/morph-usage-bot/poll.sh
 
-# Config + state + isolated accounts directory
-install -d -m 750 -o root -g "$AGY_USER" /etc/agy-usage-bot
-install -d -m 750 -o "$AGY_USER" -g "$AGY_USER" /var/lib/agy-usage-bot
-install -d -m 700 -o "$AGY_USER" -g "$AGY_USER" /var/lib/agy-usage-bot/accounts
-
-if [ -z "$ENV_FILE" ] && [ -f "$HERE/config.env" ]; then
-  ENV_FILE="$HERE/config.env"
+if [ -f "$HERE/web/dist/index.html" ]; then
+  rm -rf /opt/morph-usage-bot/web-dist.new /opt/morph-usage-bot/web-dist.old
+  cp -r "$HERE/web/dist" /opt/morph-usage-bot/web-dist.new
+  chown -R root:root /opt/morph-usage-bot/web-dist.new
+  chmod -R a+rX /opt/morph-usage-bot/web-dist.new
+  [ -d /opt/morph-usage-bot/web-dist ] && mv /opt/morph-usage-bot/web-dist /opt/morph-usage-bot/web-dist.old || true
+  mv /opt/morph-usage-bot/web-dist.new /opt/morph-usage-bot/web-dist
+  rm -rf /opt/morph-usage-bot/web-dist.old
 fi
 
+install -d -m 750 -o root -g "$BOT_USER" /etc/morph-usage-bot
+install -d -m 750 -o "$BOT_USER" -g "$BOT_USER" /var/lib/morph-usage-bot
+if [ -z "$ENV_FILE" ] && [ -f "$HERE/config.env" ]; then ENV_FILE="$HERE/config.env"; fi
 if [ -n "$ENV_FILE" ]; then
   [ -f "$ENV_FILE" ] || die "ENV_FILE not found: $ENV_FILE"
+  grep -q '^MORPH_API_KEY=.' "$ENV_FILE" || die "$ENV_FILE must define MORPH_API_KEY"
   umask 077
-  install -m 600 -o "$AGY_USER" -g "$AGY_USER" "$ENV_FILE" /etc/agy-usage-bot/config.env
+  install -m 600 -o "$BOT_USER" -g "$BOT_USER" "$ENV_FILE" /etc/morph-usage-bot/config.env
   umask 022
-elif [ ! -f /etc/agy-usage-bot/config.env ] && [ ! -f /etc/agy-usage-bot/telegram.env ]; then
+elif [ ! -f /etc/morph-usage-bot/config.env ]; then
   umask 077
-  install -m 600 -o "$AGY_USER" -g "$AGY_USER" "$HERE/.env.example" /etc/agy-usage-bot/config.env
+  install -m 600 -o "$BOT_USER" -g "$BOT_USER" "$HERE/.env.example" /etc/morph-usage-bot/config.env
   umask 022
-  echo "install: created template /etc/agy-usage-bot/config.env — edit it with your bot token/webhook!"
+  echo "install: created /etc/morph-usage-bot/config.env — add MORPH_API_KEY and a notifier"
 fi
 
-# Systemd units
 umask 022
-cat > /etc/systemd/system/agy-usage-poll.service <<UNIT
+cat > /etc/systemd/system/morph-usage-poll.service <<UNIT
 [Unit]
-Description=Poll Antigravity (agy) usage for all accounts and send notifications
+Description=Poll Morph Ultra usage and send notifications
 After=network-online.target
 Wants=network-online.target
-
 [Service]
 Type=oneshot
-User=$AGY_USER
-ExecStart=/opt/agy-usage-bot/poll.sh
-TimeoutStartSec=300
+User=$BOT_USER
+ExecStart=/opt/morph-usage-bot/poll.sh
+TimeoutStartSec=90
 UNIT
-
-cat > /etc/systemd/system/agy-usage-poll.timer <<UNIT
+cat > /etc/systemd/system/morph-usage-poll.timer <<UNIT
 [Unit]
-Description=Poll Antigravity usage every 30 minutes
-
+Description=Poll Morph Ultra usage every 30 minutes
 [Timer]
 OnBootSec=2min
 OnCalendar=*:0/30
 Persistent=true
 RandomizedDelaySec=20
-
 [Install]
 WantedBy=timers.target
 UNIT
-
-cat > /etc/systemd/system/agy-usage-remind.service <<UNIT
+cat > /etc/systemd/system/morph-usage-remind.service <<UNIT
 [Unit]
-Description=Check saved AGY usage state for 1-hour pre-reset reminders
-After=network-online.target
-Wants=network-online.target
-
+Description=Check saved Morph state for pre-reset reminders
 [Service]
 Type=oneshot
-User=$AGY_USER
-ExecStart=/opt/agy-usage-bot/bot.py --check-reminders
+User=$BOT_USER
+ExecStart=/opt/morph-usage-bot/bot.py --check-reminders
 UNIT
-
-cat > /etc/systemd/system/agy-usage-remind.timer <<UNIT
+cat > /etc/systemd/system/morph-usage-remind.timer <<UNIT
 [Unit]
-Description=Check AGY reset reminders every 5 minutes
-
+Description=Check Morph reset reminders every 5 minutes
 [Timer]
 OnBootSec=1min
 OnCalendar=*:0/5
 AccuracySec=30s
-
 [Install]
 WantedBy=timers.target
 UNIT
-
-cat > /etc/systemd/system/agy-usage-web.service <<UNIT
+cat > /etc/systemd/system/morph-usage-web.service <<UNIT
 [Unit]
-Description=AGY usage web dashboard
+Description=Morph Ultra usage web dashboard
 After=network-online.target
 Wants=network-online.target
-
 [Service]
 Type=simple
-User=$AGY_USER
-ExecStart=/opt/agy-usage-bot/web.py
+User=$BOT_USER
+ExecStart=/opt/morph-usage-bot/web.py
 Restart=on-failure
 RestartSec=5
-
 [Install]
 WantedBy=multi-user.target
 UNIT
 
-chmod 644 /etc/systemd/system/agy-usage-poll.{service,timer} /etc/systemd/system/agy-usage-remind.{service,timer} /etc/systemd/system/agy-usage-web.service
+chmod 644 /etc/systemd/system/morph-usage-poll.{service,timer} \
+  /etc/systemd/system/morph-usage-remind.{service,timer} /etc/systemd/system/morph-usage-web.service
 systemctl daemon-reload
-systemctl enable --now agy-usage-poll.timer agy-usage-remind.timer agy-usage-web.service
-systemctl restart agy-usage-web.service
+systemctl enable --now morph-usage-poll.timer morph-usage-remind.timer morph-usage-web.service
+systemctl restart morph-usage-web.service
 
-echo "install: done!"
-echo "Next steps:"
-echo "  1. Edit /etc/agy-usage-bot/config.env (if not already configured)"
-echo "  2. Add an account: sudo -u $AGY_USER /opt/agy-usage-bot/agy-accounts add"
-echo "  3. Test:           sudo -u $AGY_USER /opt/agy-usage-bot/bot.py --test"
-echo "  4. Force poll:     sudo -u $AGY_USER /opt/agy-usage-bot/poll.sh --force"
+echo "install: done"
+echo "  test:       sudo -u $BOT_USER /opt/morph-usage-bot/bot.py --test"
+echo "  force poll: sudo -u $BOT_USER /opt/morph-usage-bot/poll.sh --force"
+echo "  dashboard:  http://127.0.0.1:8788"

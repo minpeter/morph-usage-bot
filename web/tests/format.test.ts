@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  accountScore,
   allShareDomain,
   buildMidnightCalendar,
   burnBasisSecs,
@@ -7,6 +8,7 @@ import {
   forecastHorizonSecs,
   computePoolStats,
   evaluateForecast,
+  findBucket,
   fmtDelta,
   formatResetClock,
   pacingTargetPct,
@@ -320,7 +322,37 @@ describe("pool stats & helpers", () => {
     // Nothing usable left
     const empty = usageVerdict(null, nowSec, tz2);
     expect(empty.urgent).toBe(true);
-    expect(empty.text).toContain("No weekly quota left");
+    expect(empty.text).toContain("No quota left");
+  });
+
+  test("daily Ultra allowance shares one quota and resets on a 24h window", () => {
+    const now = 1_900_000_000;
+    const daily = makeBucket({
+      id: "ultra-daily",
+      window: "daily",
+      pct: 25,
+      remaining: 0.25,
+      reset_ts: now + 4 * 3600,
+      rate_pct_per_hour: 25,
+    });
+    const account: AccountUsage = {
+      email: "organization",
+      status: "low",
+      fail_streak: 0,
+      last_seen: now,
+      last_post: now,
+      groups: [{ name: "Ultra", buckets: [daily] }],
+    };
+    expect(findBucket(account, "ultra", "daily")).toEqual(daily);
+    expect(computePoolStats([account]).ultra.usable).toBe(1);
+    expect(accountScore(account)).toBe(0.5);
+    expect(usageVerdict(account, now, { iana: "UTC", offsetMin: 0 }).urgent).toBe(true);
+    expect(pacingTargetPct(now + 12 * 3600, "daily", now)).toBe(50);
+
+    const [series] = projectAccountTotals([account], now, 1, 3600);
+    expect(series.points.find((p) => p.ts === now + 3600)?.pct).toBe(0);
+    expect(series.points.find((p) => p.ts === now + 4 * 3600)?.pct).toBe(100);
+    expect(series.points.find((p) => p.ts === now + 5 * 3600)?.pct).toBe(75);
   });
 
   test("syncFreshness, fmtDelta, and pacingTargetPct behave accurately", () => {

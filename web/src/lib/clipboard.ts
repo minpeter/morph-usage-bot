@@ -1,6 +1,6 @@
 /**
  * Reliable clipboard copy that works on both HTTPS (Clipboard API) and
- * insecure LAN HTTP origins (http://10.x.x.x:8787) via hidden textarea fallback.
+ * insecure LAN HTTP origins (http://10.x.x.x:8788) via hidden textarea fallback.
  * Mounts inside any active Radix dialog focus-scope so modal FocusScope never
  * steals focus away from execCommand("copy"), then restores prior focus.
  */

@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { MorphLogo } from "@/components/MorphLogo";
 
 /**
  * Model marks drawn from the official brand silhouettes (simple-icons, CC0):
@@ -20,10 +21,11 @@ export function ModelGlyph({
   className,
   title,
 }: {
-  kind: keyof typeof PATHS;
+  kind: keyof typeof PATHS | "morph";
   className?: string;
   title?: string;
 }) {
+  if (kind === "morph") return <MorphLogo className={className} />;
   return (
     <svg
       viewBox="0 0 24 24"
@@ -39,6 +41,8 @@ export function ModelGlyph({
 }
 
 /** Map a backend group label ("Gemini", "Claude·GPT", …) onto a brand mark. */
-export function modelKind(groupName: string): "gemini" | "claude" {
-  return groupName.toLowerCase().includes("claude") ? "claude" : "gemini";
+export function modelKind(groupName: string): "gemini" | "claude" | "morph" {
+  const name = groupName.toLowerCase();
+  if (name.includes("ultra") || name.includes("morph")) return "morph";
+  return name.includes("claude") ? "claude" : "gemini";
 }

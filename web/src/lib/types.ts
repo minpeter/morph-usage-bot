@@ -18,6 +18,40 @@ export interface ModelGroup {
   buckets: Bucket[];
 }
 
+export interface MorphCounts {
+  spend: number;
+  requests: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+}
+
+export interface MorphModelUsage extends MorphCounts {
+  model: string;
+  includedInPlan: boolean;
+}
+
+export interface MorphDayUsage extends MorphCounts {
+  date: string;
+  models: MorphModelUsage[];
+}
+
+export interface MorphUsage {
+  account: "personal" | "organization" | string;
+  currency: "USD" | string;
+  start: string;
+  end: string;
+  total: MorphCounts;
+  days: MorphDayUsage[];
+  models: MorphModelUsage[];
+  ultraDailyAllowance: {
+    date: string;
+    limit: number;
+    spent: number;
+    resetsAt: string;
+  } | null;
+}
+
 export interface AccountUsage {
   email: string;
   status: "ok" | "low" | "exhausted" | "error" | "pending";
@@ -25,6 +59,7 @@ export interface AccountUsage {
   last_seen: number;
   last_post: number;
   groups: ModelGroup[];
+  morph?: MorphUsage | null;
 }
 
 export interface UpcomingReset {

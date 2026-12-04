@@ -1,6 +1,6 @@
 import { Copy, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { AgyLogo } from "@/components/AgyLogo";
+import { MorphLogo } from "@/components/MorphLogo";
 import { DisabledTrack, QuotaBar, StatusDot } from "@/components/QuotaPrimitives";
 import { ModelGlyph, modelKind } from "@/components/ModelGlyph";
 import { Sparkline } from "@/components/Sparkline";
@@ -58,7 +58,7 @@ export function AccountDetailDialog({
             <div className="flex items-start justify-between gap-2 pr-7">
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5">
-                  <AgyLogo className="h-4 w-4 shrink-0 text-foreground" />
+                  <MorphLogo className="h-4 w-4 shrink-0 text-foreground" />
                   <DialogTitle className="min-w-0 truncate text-[15px] font-semibold tracking-tight leading-6">
                     {shortEmail(account.email)}
                     {domain && <span className="font-normal text-muted-foreground">{domain}</span>}
@@ -88,7 +88,7 @@ export function AccountDetailDialog({
                 {account.groups.map((g, gIdx) => {
                   // Weekly first (primary constraint), 5h second (sub-window)
                   const ordered = [...g.buckets].sort((a, b) =>
-                    a.window === "weekly" ? -1 : b.window === "weekly" ? 1 : 0
+                    a.window === "weekly" || a.window === "daily" ? -1 : b.window === "weekly" || b.window === "daily" ? 1 : 0
                   );
                   return (
                     <div key={g.name} className={gIdx > 0 ? "pt-3" : "py-3"}>
@@ -98,7 +98,7 @@ export function AccountDetailDialog({
                       </div>
                       <div className="space-y-3">
                         {ordered.map((b) => {
-                          const isWeekly = b.window === "weekly";
+                          const isWeekly = b.window === "weekly" || b.window === "daily";
                           const stats = historyStats(b.history);
                           const targetPct = !b.disabled ? pacingTargetPct(b.reset_ts, b.window, nowSec) : null;
                           const forecast = evaluateForecast(b, nowSec, tz);
@@ -131,7 +131,7 @@ export function AccountDetailDialog({
                                   {b.disabled ? (
                                     <>
                                       <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                                      After weekly reset
+                                      After daily reset
                                     </>
                                   ) : b.reset_ts ? (
                                     `${formatResetClock(b.reset_ts, nowSec, tz)} · ${fmtDelta(b.reset_ts - nowSec)}`

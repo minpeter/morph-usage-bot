@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""agy-usage-bot web dashboard: zero-dependency local/LAN status UI & JSON API.
+"""morph-usage-bot web dashboard: zero-dependency local/LAN status UI & JSON API.
 
-Reads /var/lib/agy-usage-bot/state.json (and account list) without extra agy calls
-on page load. Supports manual refresh (POST /api/refresh with 60s cooldown).
+Reads /var/lib/morph-usage-bot/state.json without extra Morph API calls on page
+load. Supports manual refresh (POST /api/refresh with 60s cooldown).
 
 Config (in config.env or environment):
     WEB_HOST         bind address (default 127.0.0.1; use 0.0.0.0 for LAN)
-    WEB_PORT         listen port (default 8787)
+    WEB_PORT         listen port (default 8788)
     WEB_BASIC_AUTH   optional "user:password" for HTTP Basic Auth
 """
 import argparse
@@ -90,9 +90,9 @@ def load_web_settings():
     )
     host = get("WEB_HOST", "127.0.0.1").strip() or "127.0.0.1"
     try:
-        port = int(get("WEB_PORT", "8787"))
+        port = int(get("WEB_PORT", "8788"))
     except ValueError:
-        port = 8787
+        port = 8788
     basic_auth = get("WEB_BASIC_AUTH", "").strip()
     try:
         poll_interval_min = int(float(get("POLL_INTERVAL_MIN", "30")))
@@ -140,6 +140,8 @@ def _parse_rate_per_hour(rate_str):
 
 def _group_from_bid(bid, label_text):
     low = (bid + " " + (label_text or "")).lower()
+    if "ultra" in low:
+        return "Ultra"
     if "gemini" in low:
         return "Gemini"
     if "3p" in low or "claude" in low or "gpt" in low:
@@ -220,7 +222,7 @@ def build_usage_payload(now=None):
             by_group.setdefault(gname, []).append(bucket_out)
 
             if rt and not dis and (rt - now).total_seconds() > 0:
-                if w == "weekly" or rem < 0.99:
+                if w in ("daily", "weekly") or rem < 0.99:
                     upcoming.append({
                         "email": email,
                         "group": gname,
@@ -240,12 +242,12 @@ def build_usage_payload(now=None):
             groups_out.append({"name": gname, "buckets": blist})
 
         fail_streak = int(acc.get("fail_streak", 0) or 0)
-        weekly_buckets = [b for g in groups_out for b in g["buckets"] if b["window"] == "weekly"]
+        quota_buckets = [b for g in groups_out for b in g["buckets"] if b["window"] in ("daily", "weekly")]
         if fail_streak >= bot.FAIL_STREAK_ALERT:
             status = "error"
         elif not groups_out:
             status = "pending"
-        elif weekly_buckets and all(b["remaining"] < bot.WEEKLY_EXHAUSTED for b in weekly_buckets):
+        elif quota_buckets and all(b["remaining"] < bot.WEEKLY_EXHAUSTED for b in quota_buckets):
             status = "exhausted"
         elif any(not b["disabled"] and b["remaining"] < 0.20 for g in groups_out for b in g["buckets"]):
             status = "low"
@@ -259,6 +261,7 @@ def build_usage_payload(now=None):
             "last_seen": int(acc.get("last_seen", 0) or 0),
             "last_post": int(acc.get("last_post", 0) or 0),
             "groups": groups_out,
+            "morph": acc.get("morph"),
         })
 
     upcoming.sort(key=lambda x: x["reset_ts"])
@@ -358,13 +361,10 @@ def build_state_svg(payload, theme="dark"):
         'font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif">'
         % (width, height, width, height),
         '<rect width="%d" height="%d" rx="14" fill="%s"/>' % (width, height, bg),
-        # Same AGY emblem as the dashboard, scaled from its 16x16 viewBox.
-        '<g transform="translate(28,28) scale(1.05)">'
-        '<path fill="%s" d="M14.1452 14.6818C14.9937 15.3182 16.2664 14.894 15.0997 13.7273C11.5998 10.3333 '
-        '12.3421 1 7.99366 1C3.64518 1 4.3876 10.3333 0.887603 13.7273C-0.385123 15 0.993664 15.3182 '
-        '1.84215 14.6818C5.13002 12.4545 4.9179 8.5303 7.99366 8.5303C11.0694 8.5303 10.8573 12.4545 '
-        '14.1452 14.6818Z"/></g>' % fg,
-        '<text x="54" y="44" fill="%s" font-size="15" font-weight="600" letter-spacing="-0.2">Antigravity</text>' % fg,
+        '<g transform="translate(28,28) scale(0.85)">'
+        '<path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" '
+        'fill="none" stroke="%s" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>' % fg,
+        '<text x="54" y="44" fill="%s" font-size="15" font-weight="600" letter-spacing="-0.2">Morph Ultra</text>' % fg,
         '<text x="28" y="68" fill="%s" font-size="12">%s</text>' % (muted, _svg_escape(head_sub)),
         '<line x1="28" y1="88" x2="%d" y2="88" stroke="%s"/>' % (width - 28, line),
     ]
@@ -382,7 +382,7 @@ def build_state_svg(payload, theme="dark"):
         weekly = []
         for g in groups:
             for b in g.get("buckets") or []:
-                if b.get("window") == "weekly":
+                if b.get("window") in ("daily", "weekly"):
                     weekly.append((g.get("name", "model"), b))
         shown = weekly[:2] or [
             (g.get("name", "model"), b)
@@ -416,7 +416,7 @@ def build_state_svg(payload, theme="dark"):
             top = y + 8 + i * 30
             pct = 0 if bucket.get("disabled") else int(round(bucket.get("pct", 0) or 0))
             tone = emerald if pct >= 20 else amber if pct > 0 else muted
-            label = "Weekly" if bucket.get("window") == "weekly" else "5h"
+            label = "Daily" if bucket.get("window") == "daily" else "Weekly" if bucket.get("window") == "weekly" else "5h"
             parts.append(
                 '<text x="%d" y="%d" fill="%s" font-size="11">%s</text>'
                 % (bx, top + 8, muted, _svg_escape("%s %s" % (name, label)))
@@ -464,18 +464,18 @@ def trigger_refresh(runner=None):
             cmd = [poll_sh] if os.path.isfile(poll_sh) and os.access(poll_sh, os.X_OK) else [
                 sys.executable, os.path.join(HERE, "bot.py"), "--poll-accounts",
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
             rc = proc.returncode
             if rc != 0 and proc.stderr:
                 err_tail = proc.stderr.strip().splitlines()[-1][:240]
-                sys.stderr.write("agy-usage-web: refresh exited rc=%d: %s\n" % (rc, err_tail))
+                sys.stderr.write("morph-usage-web: refresh exited rc=%d: %s\n" % (rc, err_tail))
         completed = True
         return 200, {"ok": rc == 0, "rc": rc}
     except subprocess.TimeoutExpired:
-        sys.stderr.write("agy-usage-web: refresh timed out after 180s\n")
+        sys.stderr.write("morph-usage-web: refresh timed out after 90s\n")
         return 504, {"ok": False, "error": "poll timed out"}
     except OSError as e:
-        sys.stderr.write("agy-usage-web: refresh failed: %s\n" % e)
+        sys.stderr.write("morph-usage-web: refresh failed: %s\n" % e)
         return 500, {"ok": False, "error": str(e)}
     finally:
         with _refresh_lock:
@@ -489,7 +489,7 @@ HTML_PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Antigravity Quota</title>
+<title>Morph Ultra Usage</title>
 <style>
 :root {
   --bg: #0b0e14;
@@ -661,9 +661,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 <div class="wrap">
   <header>
     <div class="brand">
-      <div class="logo">AGY</div>
+      <div class="logo">MORPH</div>
       <div>
-        <h1 id="title">AGY Usage</h1>
+        <h1 id="title">Morph Ultra Usage</h1>
         <div class="subtitle" id="tzInfo">Loading...</div>
       </div>
     </div>
@@ -684,7 +684,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 <script>
 const I18N = {
   en: {
-    title: "AGY Quota Dashboard",
+    title: "Morph Ultra Usage Dashboard",
     refresh: "Refresh Now",
     refreshing: "Polling...",
     updated: "Updated",
@@ -709,7 +709,7 @@ const I18N = {
     soon: "soon",
   },
   ko: {
-    title: "AGY 사용량 대시보드",
+    title: "Morph Ultra 사용량 대시보드",
     refresh: "지금 조회",
     refreshing: "조회 중...",
     updated: "갱신",
@@ -1067,7 +1067,7 @@ def make_handler(refresh_runner=None):
             if _check_basic_auth(self.headers.get("Authorization"), settings["basic_auth"]):
                 return True
             self._send(401, "Unauthorized\n", "text/plain; charset=utf-8",
-                       {"WWW-Authenticate": 'Basic realm="AGY Usage"'})
+                       {"WWW-Authenticate": 'Basic realm="Morph Ultra Usage"'})
             return False
 
         def do_GET(self):
@@ -1114,7 +1114,7 @@ def make_handler(refresh_runner=None):
 
         def log_message(self, fmt, *args):
             # Keep systemd journal concise
-            sys.stderr.write("agy-usage-web: %s %s\n" % (self.address_string(), fmt % args))
+            sys.stderr.write("morph-usage-web: %s %s\n" % (self.address_string(), fmt % args))
 
     return Handler
 
@@ -1129,12 +1129,12 @@ def create_server(host, port, refresh_runner=None):
 
 def main(argv=None):
     settings = load_web_settings()
-    ap = argparse.ArgumentParser(description="AGY usage web dashboard")
+    ap = argparse.ArgumentParser(description="Morph Ultra usage web dashboard")
     ap.add_argument("--host", default=settings["host"], help="bind host (default from WEB_HOST or 127.0.0.1)")
-    ap.add_argument("--port", type=int, default=settings["port"], help="bind port (default from WEB_PORT or 8787)")
+    ap.add_argument("--port", type=int, default=settings["port"], help="bind port (default from WEB_PORT or 8788)")
     args = ap.parse_args(argv)
     srv = create_server(args.host, args.port)
-    sys.stderr.write("agy-usage-web: listening on http://%s:%d\n" % (args.host, args.port))
+    sys.stderr.write("morph-usage-web: listening on http://%s:%d\n" % (args.host, args.port))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { AccountDetailDialog } from "@/components/AccountDetailDialog";
-import { AgyLogo } from "@/components/AgyLogo";
+import { MorphLogo } from "@/components/MorphLogo";
+import { MorphBreakdown } from "@/components/MorphBreakdown";
 import { DisabledTrack, QuotaBar, StatusDot } from "@/components/QuotaPrimitives";
 import { Timeline } from "@/components/Timeline";
 import { ModelGlyph, modelKind } from "@/components/ModelGlyph";
@@ -65,7 +66,7 @@ async function fetchUsage(): Promise<UsagePayload> {
 
 function useTheme() {
   const [pref, setPref] = useState<ThemePref>(() => {
-    const saved = localStorage.getItem("agy-theme");
+    const saved = localStorage.getItem("morph-theme");
     return saved === "dark" || saved === "light" || saved === "system" ? saved : "system";
   });
   const [sysDark, setSysDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -81,7 +82,7 @@ function useTheme() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
-    localStorage.setItem("agy-theme", pref);
+    localStorage.setItem("morph-theme", pref);
   }, [isDark, pref]);
 
   const cycle = () => setPref((p) => (p === "dark" ? "light" : p === "light" ? "system" : "dark"));
@@ -99,7 +100,7 @@ function BucketRow({
   tz: TzConfig;
   hideLabel?: boolean;
 }) {
-  const isWeekly = bucket.window === "weekly";
+  const isWeekly = bucket.window === "weekly" || bucket.window === "daily";
   const label = windowLabelEn(bucket.window);
 
   // Table cells compare many accounts at once, so they carry only the two values
@@ -110,7 +111,7 @@ function BucketRow({
       return (
         <div
           className="space-y-1"
-          title="Unlocks on its own once the weekly quota resets"
+          title="Unlocks on its own when the allowance resets"
         >
           <div className="flex items-baseline justify-between gap-2 whitespace-nowrap">
             <span className="inline-flex items-center gap-1 text-[13px] text-muted-foreground">
@@ -171,10 +172,10 @@ function BucketRow({
         <DisabledTrack size={isWeekly ? "primary" : "secondary"} />
         <div
           className="flex h-4 items-center gap-1 text-[11px] text-muted-foreground"
-          title="This window unlocks on its own once the weekly quota resets"
+          title="This window unlocks on its own when the allowance resets"
         >
           <Lock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-          After weekly reset
+          After daily reset
         </div>
       </div>
     );
@@ -344,35 +345,35 @@ export default function App() {
   const showTabs = accounts.length >= 2;
   const showSearch = accounts.length >= 4;
   const effectiveView: "cards" | "table" =
-    params.view === "auto" ? (accounts.length >= 5 ? "table" : "cards") : params.view;
+    accounts.length <= 1 ? "cards" : params.view === "auto" ? (accounts.length >= 5 ? "table" : "cards") : params.view;
 
   const tz: TzConfig = useMemo(
     () => ({ iana: data?.tz_iana ?? null, offsetMin: data?.tz_offset_min ?? 0 }),
     [data?.tz_iana, data?.tz_offset_min]
   );
 
-  // Live browser tab title (e.g. "88% · 2h11m — AGY"); considers both Gemini & Claude·GPT
+  // Live browser tab title: remaining daily allowance and time to the UTC reset.
   useEffect(() => {
     if (!data) {
-      document.title = "Antigravity Quota";
+      document.title = "Morph Ultra Usage";
       return;
     }
     const best = pool.bestAccount;
     if (!best) {
-      document.title = "0% Exhausted — AGY";
+      document.title = "0% Daily limit reached — Morph Ultra";
       return;
     }
     const activeBuckets = best.groups
       .flatMap((g) => g.buckets)
       .filter((b) => !b.disabled && b.pct > 0);
     const active5h = activeBuckets.filter((b) => b.window === "5h").sort((a, b) => b.pct - a.pct);
-    const activeWk = activeBuckets.filter((b) => b.window === "weekly").sort((a, b) => b.pct - a.pct);
+    const activeWk = activeBuckets.filter((b) => b.window === "weekly" || b.window === "daily").sort((a, b) => b.pct - a.pct);
     const primary = active5h[0] ?? activeWk[0] ?? null;
     const pct = primary?.pct ?? 0;
     const soonest = primary?.reset_ts ?? null;
     document.title = soonest
-      ? `${pct}% · ${fmtDeltaCompact(soonest - nowSec)} — AGY`
-      : `${pct}% — AGY`;
+      ? `${pct}% · ${fmtDeltaCompact(soonest - nowSec)} — Morph Ultra`
+      : `${pct}% — Morph Ultra`;
     paintFavicon(pct, pct >= 20 ? "ok" : pct > 0 ? "warn" : "empty");
   }, [data, pool.bestAccount, nowSec]);
 
@@ -436,11 +437,10 @@ export default function App() {
     [accounts, selectedEmail]
   );
 
-  // Next recovery event: prioritize 0% weekly recovery; fall back to soonest weekly reset
   const nextRecovery = useMemo(() => {
     const resets = data?.upcoming_resets ?? [];
-    const depletedWeekly = resets.find((r) => r.window === "weekly" && r.pct <= 0);
-    return depletedWeekly ?? resets.find((r) => r.window === "weekly") ?? resets[0] ?? null;
+    const depleted = resets.find((r) => (r.window === "daily" || r.window === "weekly") && r.pct <= 0);
+    return depleted ?? resets.find((r) => r.window === "daily" || r.window === "weekly") ?? resets[0] ?? null;
   }, [data?.upcoming_resets]);
 
   // Split cards into active/pending cards vs compact 1-line collapsed exhausted accounts
@@ -452,6 +452,9 @@ export default function App() {
     () => usageVerdict(pool.bestAccount, nowSec, tz),
     [pool.bestAccount, nowSec, tz]
   );
+  const morph = pool.bestAccount?.morph ?? accounts.find((a) => a.morph)?.morph ?? null;
+  const today = morph?.days.find((d) => d.date === morph.ultraDailyAllowance?.date) ?? morph?.days.at(-1) ?? null;
+  const cacheHitPct = today && today.inputTokens > 0 ? (today.cachedInputTokens / today.inputTokens) * 100 : null;
 
   const handleCopyEmail = async (e: React.MouseEvent, email: string) => {
     e.stopPropagation();
@@ -530,8 +533,8 @@ export default function App() {
         {/* Whisper-Quiet Single-Line Header — zero bordered button boxes */}
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-3.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <AgyLogo className="h-[18px] w-[18px] shrink-0 text-foreground" />
-            <h1 className="text-sm font-semibold tracking-tight text-foreground">Antigravity</h1>
+            <MorphLogo className="h-[18px] w-[18px] shrink-0 text-foreground" />
+            <h1 className="text-sm font-semibold tracking-tight text-foreground">Morph Ultra</h1>
             {data && (
               <p
                 title={statusTooltip}
@@ -646,22 +649,22 @@ export default function App() {
 
             <div className="flex flex-wrap items-end gap-x-8 gap-y-4 sm:gap-x-10">
               <div>
-                <div className="text-xs text-muted-foreground">Gemini</div>
+                <div className="text-xs text-muted-foreground">Today</div>
                 <div className="mt-1 flex items-baseline gap-1 tnum">
                   <span className="text-xl font-semibold tracking-[-0.02em] text-foreground">
-                    {pool.gemini.usable}
+                    {today ? today.requests.toLocaleString() : "—"}
                   </span>
-                  <span className="text-xs text-muted-foreground">/ {pool.gemini.totalQuotas} usable</span>
+                  <span className="text-xs text-muted-foreground">requests</span>
                 </div>
               </div>
 
               <div>
-                <div className="text-xs text-muted-foreground">Claude·GPT</div>
+                <div className="text-xs text-muted-foreground">Prompt cache</div>
                 <div className="mt-1 flex items-baseline gap-1 tnum">
                   <span className="text-xl font-semibold tracking-[-0.02em] text-foreground">
-                    {pool.claude.usable}
+                    {cacheHitPct === null ? "—" : `${cacheHitPct.toFixed(1)}%`}
                   </span>
-                  <span className="text-xs text-muted-foreground">/ {pool.claude.totalQuotas} usable</span>
+                  <span className="text-xs text-muted-foreground">of input tokens</span>
                 </div>
               </div>
 
@@ -756,6 +759,7 @@ export default function App() {
               )}
 
               {/* Borderless view switcher */}
+              {accounts.length > 1 && (
               <div className="inline-flex items-center gap-0.5">
                 <button
                   type="button"
@@ -786,6 +790,7 @@ export default function App() {
                   <Table2 className="h-3.5 w-3.5" />
                 </button>
               </div>
+              )}
             </div>
           </div>
 
@@ -795,7 +800,7 @@ export default function App() {
             </div>
           ) : !data && isError ? (
             <div className="border-y border-red-500/30 py-5 text-xs text-red-700 dark:text-red-400">
-              Unable to reach `/api/usage`. Check that `agy-usage-web.service` is running.
+              Unable to reach `/api/usage`. Check that `morph-usage-web.service` is running.
             </div>
           ) : filtered.length === 0 ? (
             <div className="border-y border-border py-10 text-center text-xs text-muted-foreground">
@@ -852,10 +857,10 @@ export default function App() {
                     {acc.groups.length === 0 ? (
                       <div className="mt-4 text-xs text-muted-foreground">Awaiting first poll…</div>
                     ) : (
-                      <div className="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-12">
+                      <div className={cn("mt-4 grid grid-cols-1 gap-6", acc.groups.length > 1 && "sm:grid-cols-2 sm:gap-12")}>
                         {acc.groups.map((g) => {
                           const ordered = [...g.buckets].sort((a, b) =>
-                            a.window === "weekly" ? -1 : b.window === "weekly" ? 1 : 0
+                            a.window === "weekly" || a.window === "daily" ? -1 : b.window === "weekly" || b.window === "daily" ? 1 : 0
                           );
                           return (
                             <div key={g.name} className="space-y-2.5">
@@ -873,6 +878,7 @@ export default function App() {
                         })}
                       </div>
                     )}
+                    {acc.morph && <MorphBreakdown usage={acc.morph} />}
                   </article>
                 );
               })}
@@ -882,7 +888,7 @@ export default function App() {
                 const recoveryList = acc.groups
                   .flatMap((g) =>
                     g.buckets
-                      .filter((b) => b.window === "weekly" && b.reset_ts)
+                      .filter((b) => (b.window === "weekly" || b.window === "daily") && b.reset_ts)
                       .map((b) => ({ group: g.name, ts: b.reset_ts! }))
                   )
                   .sort((a, b) => a.ts - b.ts);
