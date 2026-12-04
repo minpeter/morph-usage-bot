@@ -298,11 +298,12 @@ export default function App() {
 
   const cooldownLeft = Math.max(0, cooldownEnd - nowSec);
 
-  // Tick every 1s only when cooldown or a <1h timer is active; otherwise 15s to reduce re-renders
+  // Tick every 1s when cooldown, live rate-limit counters, or a <1h reset timer is active
   const needsFastTick = useMemo(() => {
     if (cooldownLeft > 0) return true;
+    if ((data?.accounts ?? []).some((a) => a.rate_limits && Object.keys(a.rate_limits).length > 0)) return true;
     return (data?.upcoming_resets ?? []).some((u) => u.reset_ts - nowSec > 0 && u.reset_ts - nowSec < 3600);
-  }, [cooldownLeft, data?.upcoming_resets, nowSec]);
+  }, [cooldownLeft, data?.accounts, data?.upcoming_resets, nowSec]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), needsFastTick ? 1000 : 15_000);
@@ -363,6 +364,7 @@ export default function App() {
     const best = pool.bestAccount;
     if (!best) {
       document.title = "0% Daily limit reached — Morph Ultra";
+      paintFavicon(0, "empty");
       return;
     }
     const activeBuckets = best.groups

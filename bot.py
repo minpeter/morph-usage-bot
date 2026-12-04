@@ -1270,7 +1270,10 @@ def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
 # ------------------------------------------------------------------ main
 def run(args, stdin=None, now=None, fetcher=None):
     now = now or dt.datetime.now(dt.timezone.utc)
-    notifiers = get_config(quiet=args.dry_run) or ([] if args.dry_run else None)
+    probe_only = getattr(args, "probe_rate_limits", False)
+    notifiers = get_config(quiet=args.dry_run or probe_only) or ([] if args.dry_run else None)
+    if probe_only:
+        return probe_rate_limits(now=now, dry_run=args.dry_run)
     if notifiers is None:
         return 3
 
@@ -1286,9 +1289,6 @@ def run(args, stdin=None, now=None, fetcher=None):
 
     if getattr(args, "poll_accounts", False):
         return poll_accounts(notifiers, now, force=args.force, dry_run=args.dry_run, fetcher=fetcher)
-
-    if getattr(args, "probe_rate_limits", False):
-        return probe_rate_limits(now=now, dry_run=args.dry_run)
 
     raw = (stdin if stdin is not None else sys.stdin).read(MAX_STDIN_BYTES)
 

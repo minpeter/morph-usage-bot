@@ -6,6 +6,7 @@ import {
   compactCount,
   depletedBurstLabel,
   formatMoney,
+  latestSampleTime,
   modelRowKey,
   monthModels,
   pickAccountRateLimits,
@@ -148,6 +149,8 @@ test("pickAccountRateLimits selects the newest sample with non-null account ceil
   const picked = pickAccountRateLimits([olderValid, newerEmpty]);
   expect(picked).toEqual({ account: olderValid.account, sampledAt: 1_010 });
   expect(pickAccountRateLimits([newerEmpty])).toBeNull();
+  expect(latestSampleTime([olderValid, newerEmpty])).toBe(1_050);
+  expect(latestSampleTime([])).toBe(0);
 });
 
 test("starting a fresh account limit window does not imply zero remaining", () => {

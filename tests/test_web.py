@@ -289,6 +289,30 @@ class WebTest(unittest.TestCase):
         # Account text must be escaped, never injected raw
         self.assertNotIn("<script", body.lower())
 
+    def test_head_requests_and_single_cache_control_on_state_svg(self):
+        code_h, hdrs_h, body_h = self.req("/healthz", method="HEAD")
+        self.assertEqual(code_h, 200)
+        self.assertEqual(body_h, "")
+        self.assertGreater(int(hdrs_h.get("Content-Length", "0")), 0)
+
+        code_root, _, body_root = self.req("/", method="HEAD")
+        self.assertEqual(code_root, 200)
+        self.assertEqual(body_root, "")
+
+        req = urllib.request.Request("http://127.0.0.1:%d/state.svg" % self.port, method="GET")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            cc_headers = resp.headers.get_all("Cache-Control")
+            self.assertEqual(cc_headers, ["no-cache"])
+
+        svg_single = web.build_state_svg({
+            "generated_at": 1796388839,
+            "tz": "UTC",
+            "tz_iana": "UTC",
+            "accounts": [{"email": "organization", "status": "exhausted", "groups": []}],
+        })
+        self.assertIn("1 account ·", svg_single)
+        self.assertNotIn("1 accounts", svg_single)
+
     def test_refresh_error_skips_cooldown(self):
         def failing_runner():
             raise OSError("boom")

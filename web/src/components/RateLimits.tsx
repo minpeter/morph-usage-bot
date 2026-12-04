@@ -4,6 +4,7 @@ import {
   burstRefillSecs,
   compactCount,
   depletedBurstLabel,
+  latestSampleTime,
   pickAccountRateLimits,
   rateStatusLabel,
   retryHint,
@@ -179,7 +180,7 @@ export function RateLimits({
     const order = ["kimi", "deepseek"];
     return (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99) || a.model.localeCompare(b.model);
   });
-  const newest = Math.max(0, ...ordered.map((s) => s.sampled_at));
+  const newest = latestSampleTime(ordered);
   const accountSample = pickAccountRateLimits(ordered);
   return (
     <section className="space-y-3 border-y border-border py-4">

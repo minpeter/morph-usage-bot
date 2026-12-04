@@ -348,6 +348,22 @@ class BotTest(unittest.TestCase):
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(len(api_ids), len(set(api_ids)))
 
+    def test_probe_rate_limits_runs_without_notification_channel(self):
+        with open(bot.ENV_FILE, "w") as f:
+            f.write("MORPH_API_KEY=%s\n" % MORPH_TOKEN)
+        os.chmod(bot.ENV_FILE, 0o600)
+        Handler.script = [
+            (200, {"choices": [{"message": {"content": "."}}]}, ultra_headers()),
+            (200, {"choices": [{"message": {"content": "."}}]}, ultra_headers()),
+        ]
+        args = bot.argparse.Namespace(
+            test=False, dry_run=False, force=False,
+            check_reminders=False, poll_accounts=False, probe_rate_limits=True,
+        )
+        self.assertEqual(bot.run(args, now=utc(2026, 12, 2, 0, 0)), 0)
+        state = bot.load_state(bot.STATE_FILE)["accounts"]["organization"]
+        self.assertEqual(set(state["rate_limits"]), {"kimi", "deepseek"})
+
     def test_probe_persists_only_live_samples_and_preserves_usage(self):
         t = utc(2026, 12, 2, 0, 0)
         self.poll(SAMPLE, t)
