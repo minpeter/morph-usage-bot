@@ -30,9 +30,23 @@ if [ -f "$HERE/web/dist/index.html" ]; then
   cp -r "$HERE/web/dist" /opt/morph-usage-bot/web-dist.new
   chown -R root:root /opt/morph-usage-bot/web-dist.new
   chmod -R a+rX /opt/morph-usage-bot/web-dist.new
-  [ -d /opt/morph-usage-bot/web-dist ] && mv /opt/morph-usage-bot/web-dist /opt/morph-usage-bot/web-dist.old || true
+  if [ -d /opt/morph-usage-bot/web-dist ]; then mv /opt/morph-usage-bot/web-dist /opt/morph-usage-bot/web-dist.old; fi
   mv /opt/morph-usage-bot/web-dist.new /opt/morph-usage-bot/web-dist
   rm -rf /opt/morph-usage-bot/web-dist.old
+elif { [ ! -f /opt/morph-usage-bot/web-dist/index.html ] || [ "${FETCH_WEB_DIST:-0}" = "1" ]; } && command -v curl >/dev/null 2>&1; then
+  rm -rf /opt/morph-usage-bot/web-dist.new /opt/morph-usage-bot/web-dist.old
+  mkdir -p /opt/morph-usage-bot/web-dist.new
+  if curl -fsSL --max-time 30 https://github.com/minpeter/morph-usage-bot/releases/latest/download/web-dist.tar.gz \
+      | tar -C /opt/morph-usage-bot/web-dist.new -xzf - 2>/dev/null \
+      && [ -f /opt/morph-usage-bot/web-dist.new/index.html ]; then
+    chown -R root:root /opt/morph-usage-bot/web-dist.new
+    chmod -R a+rX /opt/morph-usage-bot/web-dist.new
+    if [ -d /opt/morph-usage-bot/web-dist ]; then mv /opt/morph-usage-bot/web-dist /opt/morph-usage-bot/web-dist.old; fi
+    mv /opt/morph-usage-bot/web-dist.new /opt/morph-usage-bot/web-dist
+    rm -rf /opt/morph-usage-bot/web-dist.old
+  else
+    rm -rf /opt/morph-usage-bot/web-dist.new
+  fi
 fi
 
 install -d -m 750 -o root -g "$BOT_USER" /etc/morph-usage-bot
@@ -62,6 +76,12 @@ Type=oneshot
 User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/poll.sh
 TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 UNIT
 cat > /etc/systemd/system/morph-usage-poll.timer <<UNIT
 [Unit]
@@ -84,6 +104,12 @@ Type=oneshot
 User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/bot.py --probe-rate-limits
 TimeoutStartSec=180
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 UNIT
 cat > /etc/systemd/system/morph-usage-ratelimit.timer <<UNIT
 [Unit]
@@ -102,6 +128,12 @@ Description=Check saved Morph state for pre-reset reminders
 Type=oneshot
 User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/bot.py --check-reminders
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 UNIT
 cat > /etc/systemd/system/morph-usage-remind.timer <<UNIT
 [Unit]
@@ -124,6 +156,12 @@ User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/web.py
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 [Install]
 WantedBy=multi-user.target
 UNIT

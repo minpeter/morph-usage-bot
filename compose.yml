@@ -1,0 +1,37 @@
+services:
+  web:
+    build: .
+    image: morph-usage-bot:latest
+    restart: unless-stopped
+    ports:
+      - "8788:8788"
+    environment:
+      WEB_HOST: "0.0.0.0"
+      WEB_PORT: "8788"
+    volumes:
+      - morph-state:/var/lib/morph-usage-bot
+      - ./config.env:/etc/morph-usage-bot/config.env:ro
+
+  poller:
+    image: morph-usage-bot:latest
+    depends_on:
+      - web
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -c
+      - |
+        i=0
+        while true; do
+          python3 /app/bot.py --probe-rate-limits || true
+          if [ $$((i % 10)) -eq 0 ]; then python3 /app/bot.py --check-reminders || true; fi
+          if [ $$((i % 60)) -eq 0 ]; then python3 /app/bot.py --poll-accounts || true; fi
+          i=$$((i + 1))
+          sleep 30
+        done
+    volumes:
+      - morph-state:/var/lib/morph-usage-bot
+      - ./config.env:/etc/morph-usage-bot/config.env:ro
+
+volumes:
+  morph-state:

@@ -97,7 +97,9 @@ class WebTest(unittest.TestCase):
     def test_healthz_and_dashboard_html(self):
         code, hdrs, body = self.req("/healthz")
         self.assertEqual(code, 200)
-        self.assertEqual(json.loads(body), {"ok": True})
+        hd = json.loads(body)
+        self.assertTrue(hd["ok"])
+        self.assertIn("stale", hd)
 
         code, hdrs, html_body = self.req("/")
         self.assertEqual(code, 200)
@@ -332,6 +334,73 @@ class WebTest(unittest.TestCase):
         })
         self.assertIn("1 account · 2026-12-04 09:00 (UTC+9)", svg_fixed)
         self.assertIn("Fri 12:30", svg_fixed)
+
+    def test_prometheus_metrics_and_health_readiness_endpoints(self):
+        now = dt.datetime.now(UTC)
+        now_ts = int(now.timestamp())
+        reset_iso = (now + dt.timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        bot.save_state(bot.STATE_FILE, {
+            "version": 2,
+            "accounts": {
+                "organization": {
+                    "email": "organization",
+                    "last_seen": now_ts - 30,
+                    "buckets": {
+                        "ultra-daily": {"window": "daily", "remaining": 0.4, "reset": reset_iso, "disabled": False},
+                    },
+                    "morph": {
+                        "ultraDailyAllowance": {"date": "2026-12-04", "limit": 70, "spent": 42, "resetsAt": reset_iso},
+                        "total": {"spend": 0, "requests": 123, "inputTokens": 50000, "cachedInputTokens": 40000, "outputTokens": 2000},
+                    },
+                    "rate_limits": {
+                        "kimi": {
+                            "key": "kimi", "model": "Kimi K3.1 Pro", "api_id": "kimi-k3-1-pro",
+                            "sampled_at": now_ts - 10, "status": "daily_limit", "error": "daily limit",
+                            "input": {"limit": 400000, "remaining": 350000, "burst": {"limit": 1200000, "remaining": 900000}},
+                            "output": {"limit": 70000, "remaining": 68000, "burst": {"limit": 210000, "remaining": 210000}},
+                            "account": {"requests": {"limit": 1000, "remaining": 999}},
+                        },
+                    },
+                }
+            },
+        })
+        code_h, _, body_h = self.req("/healthz")
+        self.assertEqual(code_h, 200)
+        self.assertFalse(json.loads(body_h)["stale"])
+        self.assertEqual(self.req("/readyz")[0], 200)
+
+        code_m, hdrs_m, body_m = self.req("/metrics")
+        self.assertEqual(code_m, 200)
+        self.assertIn("text/plain", hdrs_m.get("Content-Type", ""))
+        self.assertIn("morph_up 1", body_m)
+        self.assertIn('morph_daily_allowance_limit_usd{account="organization"} 70.0000', body_m)
+        self.assertIn('morph_daily_allowance_remaining_usd{account="organization"} 28.0000', body_m)
+        self.assertIn('morph_mtd_requests_total{account="organization"} 123', body_m)
+        self.assertIn('morph_mtd_tokens_total{account="organization",kind="cached_input"} 40000', body_m)
+        self.assertIn('morph_ratelimit_probe_status{account="organization",model="Kimi K3.1 Pro",api_id="kimi-k3-1-pro",status="daily_limit"} 1', body_m)
+        self.assertIn('morph_ratelimit_burst_remaining_tokens{account="organization",model="Kimi K3.1 Pro",direction="input"} 900000', body_m)
+        self.assertIn('morph_ratelimit_account_requests_remaining{account="organization",model="Kimi K3.1 Pro"} 999', body_m)
+        self.assertNotIn("SECRET_TOKEN", body_m)
+
+        # Stale state triggers 503 on /readyz
+        bot.save_state(bot.STATE_FILE, {
+            "version": 2,
+            "accounts": {
+                "organization": {
+                    "email": "organization", "last_seen": now_ts - 7200, "fail_streak": 3,
+                    "last_error": "HTTP 502", "last_error_at": now_ts - 60, "buckets": {},
+                }
+            },
+        })
+        self.assertTrue(json.loads(self.req("/healthz")[2])["stale"])
+        self.assertEqual(self.req("/readyz")[0], 503)
+        usage = json.loads(self.req("/api/usage")[2])
+        self.assertEqual(usage["accounts"][0]["last_error"], "HTTP 502")
+
+        with open(bot.ENV_FILE, "a") as f:
+            f.write("WEB_BASIC_AUTH=admin:pw\n")
+        self.assertEqual(self.req("/metrics")[0], 401)
+        self.assertEqual(self.req("/healthz")[0], 200)
 
     def test_refresh_error_skips_cooldown(self):
         def failing_runner():

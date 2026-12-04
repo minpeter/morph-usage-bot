@@ -9,6 +9,10 @@ Morph Ultra daily-allowance dashboard and notifier for **Telegram**, **Discord**
 
 Uses Morph's official [`GET /api/v1/account/usage`](https://docs.morphllm.com/api-reference/endpoint/account-usage-get) endpoint for account history and official Ultra response headers for live limits. A separate probe sends **one `max_tokens=1` completion request per model every 30 seconds**; page views only read saved samples and generate no inference traffic.
 
+### Web Dashboard
+
+![Morph Ultra Usage Dashboard](docs/dashboard.png)
+
 ## What it shows
 
 - **Real-time per-model rate limits**: current-minute uncached-input and output tokens remaining/used, burst reserves/refill state, standard account request limits, and sample age from official response headers. Capacity 429s never become fake zero-usage gauges.
@@ -81,12 +85,26 @@ morph-usage-remind.{service,timer}               # every 5 minutes
 morph-usage-web.service
 ```
 
-## API
+## API & Observability
 
-- `GET /api/usage` — sanitized dashboard state
-- `GET /healthz` — `{"ok":true}`
+- `GET /api/usage` — sanitized dashboard state (daily allowance, MTD/daily history, live rate-limit samples, redacted `last_error`)
+- `GET /metrics` — Prometheus text exposition metrics (`morph_up`, `morph_daily_allowance_*_usd`, `morph_mtd_*`, `morph_ratelimit_*`, `morph_account_*`); protected by `WEB_BASIC_AUTH` when enabled
+- `GET /healthz` — aggregate health & freshness metadata (`ok`, `stale`, `accounts`, `accounts_error`, `last_seen_age_secs`)
+- `GET /readyz` — readiness probe (`503` when snapshot is stale or all accounts are in error state)
 - `POST /api/refresh` — polls Morph; 60-second cooldown and CSRF guard
 - `GET /state.svg` — dark share card; `?theme=light` also available
+
+## Docker
+
+Run the web dashboard and poller via Docker Compose using the included [`Dockerfile`](Dockerfile) and [`compose.yml`](compose.yml):
+
+```bash
+cp .env.example config.env
+$EDITOR config.env
+docker compose up -d
+```
+
+See [`SECURITY.md`](SECURITY.md) for credential handling, secret redaction, and hardening details.
 
 The `accounts[].morph` object contains the whitelisted `total`, `days`, `models`, and `ultraDailyAllowance` metrics. `accounts[].rate_limits` contains only sanitized response-header values and timestamps—never generated content. Unknown API response fields and credentials are not persisted.
 

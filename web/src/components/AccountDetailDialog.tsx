@@ -68,6 +68,11 @@ export function AccountDetailDialog({
                 <DialogDescription className="mt-0.5 text-xs">
                   Synced <span className="tnum">{fmtAgo(account.last_seen, nowSec)}</span>
                 </DialogDescription>
+                {account.last_error && (
+                  <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400 break-words">
+                    Last error{account.last_error_at ? ` (${fmtAgo(account.last_error_at, nowSec)})` : ""}: {account.last_error}
+                  </p>
+                )}
               </div>
               <button
                 type="button"

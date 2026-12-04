@@ -86,6 +86,12 @@ Type=oneshot
 User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/poll.sh
 TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 UNIT
 
 cat > /etc/systemd/system/morph-usage-poll.timer <<UNIT
@@ -113,6 +119,12 @@ Type=oneshot
 User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/bot.py --probe-rate-limits
 TimeoutStartSec=180
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 UNIT
 
 cat > /etc/systemd/system/morph-usage-ratelimit.timer <<UNIT
@@ -138,6 +150,12 @@ Wants=network-online.target
 Type=oneshot
 User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/bot.py --check-reminders
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 UNIT
 
 cat > /etc/systemd/system/morph-usage-remind.timer <<UNIT
@@ -165,6 +183,12 @@ User=$BOT_USER
 ExecStart=/opt/morph-usage-bot/web.py
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/morph-usage-bot
+MemoryMax=256M
 
 [Install]
 WantedBy=multi-user.target

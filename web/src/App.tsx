@@ -2,19 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseAsString, parseAsStringLiteral, useQueryState, useQueryStates } from "nuqs";
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   ChevronRight,
   Copy,
-  LayoutGrid,
   Lock,
   Monitor,
   Moon,
   RefreshCw,
   Search,
   Sun,
-  Table2,
   X,
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
@@ -30,12 +25,10 @@ import { paintFavicon } from "@/lib/favicon";
 import {
   accountScore,
   allShareDomain,
-  bucketSortScore,
   burnLabel,
   computePoolStats,
   earliestResetTs,
   evaluateForecast,
-  findBucket,
   fmtAgo,
   fmtDelta,
   fmtDeltaCompact,
@@ -51,13 +44,10 @@ import {
   windowLabelEn,
 } from "@/lib/format";
 import { formatMoney } from "@/lib/morph";
-import type { AccountUsage, Bucket, UsagePayload } from "@/lib/types";
+import type { Bucket, UsagePayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const STATUS_OPTS = ["all", "usable", "exhausted"] as const;
-const SORT_KEYS = ["default", "email", "g5", "gw", "c5", "cw"] as const;
-const SORT_DIRS = ["desc", "asc"] as const;
-const VIEW_OPTS = ["auto", "cards", "table"] as const;
 type ThemePref = "system" | "dark" | "light";
 
 async function fetchUsage(): Promise<UsagePayload> {
@@ -265,9 +255,6 @@ export default function App() {
     {
       q: parseAsString.withDefault(""),
       status: parseAsStringLiteral(STATUS_OPTS).withDefault("all"),
-      sort: parseAsStringLiteral(SORT_KEYS).withDefault("default"),
-      dir: parseAsStringLiteral(SORT_DIRS).withDefault("desc"),
-      view: parseAsStringLiteral(VIEW_OPTS).withDefault("auto"),
     },
     { history: "replace", shallow: true }
   );
@@ -347,8 +334,6 @@ export default function App() {
   // the search box only earns its space once the list gets long.
   const showTabs = accounts.length >= 2;
   const showSearch = accounts.length >= 4;
-  const effectiveView: "cards" | "table" =
-    accounts.length <= 1 ? "cards" : params.view === "auto" ? (accounts.length >= 5 ? "table" : "cards") : params.view;
 
   const tz: TzConfig = useMemo(
     () => ({ iana: data?.tz_iana ?? null, offsetMin: data?.tz_offset_min ?? 0 }),
@@ -397,15 +382,11 @@ export default function App() {
         if (!refreshMutation.isPending && !data?.refreshing && cooldownLeft === 0) {
           refreshMutation.mutate();
         }
-      } else if (e.key === "1") {
-        setParams({ view: "cards" });
-      } else if (e.key === "2") {
-        setParams({ view: "table" });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cooldownLeft, data?.refreshing, refreshMutation, selectedEmail, setParams, showSearch]);
+  }, [cooldownLeft, data?.refreshing, refreshMutation, selectedEmail, showSearch]);
 
   const filtered = useMemo(() => {
     const q = params.q.trim().toLowerCase();
@@ -415,15 +396,7 @@ export default function App() {
       if (params.status === "exhausted" && acc.status !== "exhausted") return false;
       return true;
     });
-    const mult = params.dir === "asc" ? -1 : 1;
     list.sort((a, b) => {
-      if (params.sort === "email") return a.email.localeCompare(b.email) * (params.dir === "asc" ? 1 : -1);
-      if (params.sort === "g5") return (bucketSortScore(b, "gemini", "5h") - bucketSortScore(a, "gemini", "5h")) * mult;
-      if (params.sort === "gw")
-        return (bucketSortScore(b, "gemini", "weekly") - bucketSortScore(a, "gemini", "weekly")) * mult;
-      if (params.sort === "c5") return (bucketSortScore(b, "claude", "5h") - bucketSortScore(a, "claude", "5h")) * mult;
-      if (params.sort === "cw")
-        return (bucketSortScore(b, "claude", "weekly") - bucketSortScore(a, "claude", "weekly")) * mult;
       const scoreDiff = accountScore(b) - accountScore(a);
       if (Math.abs(scoreDiff) > 0.01) return scoreDiff;
       const aTs = earliestResetTs(a);
@@ -432,7 +405,7 @@ export default function App() {
       return aTs - bTs;
     });
     return list;
-  }, [accounts, params.q, params.status, params.sort, params.dir]);
+  }, [accounts, params.q, params.status]);
 
   const newestSeen = Math.max(0, ...accounts.map((a) => a.last_seen || 0));
   const freshness = syncFreshness(newestSeen, nowSec);
@@ -471,15 +444,7 @@ export default function App() {
     else toast.error("Clipboard unavailable");
   };
 
-  const toggleSort = (key: Exclude<(typeof SORT_KEYS)[number], "default">) => {
-    if (params.sort !== key) {
-      setParams({ sort: key, dir: key === "email" ? "asc" : "desc" });
-    } else if (params.dir === "desc") {
-      setParams({ dir: "asc" });
-    } else {
-      setParams({ sort: "default", dir: "desc" });
-    }
-  };
+
 
   const statusDotColor = isError
     ? "bg-red-600 dark:bg-red-500"
@@ -785,39 +750,7 @@ export default function App() {
                 </div>
               )}
 
-              {/* Borderless view switcher */}
-              {accounts.length > 1 && (
-              <div className="inline-flex items-center gap-0.5">
-                <button
-                  type="button"
-                  aria-label="Detail view"
-                  aria-pressed={effectiveView === "cards"}
-                  onClick={() => setParams({ view: "cards" })}
-                  className={cn(
-                    "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer",
-                    effectiveView === "cards"
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                  )}
-                >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Table view"
-                  aria-pressed={effectiveView === "table"}
-                  onClick={() => setParams({ view: "table" })}
-                  className={cn(
-                    "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer",
-                    effectiveView === "table"
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                  )}
-                >
-                  <Table2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              )}
+
             </div>
           </div>
 
@@ -833,7 +766,7 @@ export default function App() {
             <div className="border-y border-border py-10 text-center text-xs text-muted-foreground">
               No accounts match current filters.
             </div>
-          ) : effectiveView === "cards" ? (
+          ) : (
             <div className="divide-y divide-border border-y border-border">
               {/* Active accounts — open canvas rows with generous breathing room */}
               {activeAccounts.map((acc) => {
@@ -880,6 +813,12 @@ export default function App() {
                         />
                       </div>
                     </div>
+
+                    {acc.last_error && (
+                      <p className="mt-2 truncate text-xs text-amber-700 dark:text-amber-400" title={acc.last_error}>
+                        Last error{acc.last_error_at ? ` (${fmtAgo(acc.last_error_at, nowSec)})` : ""}: {acc.last_error}
+                      </p>
+                    )}
 
                     {acc.groups.length === 0 ? (
                       <div className="mt-4 text-xs text-muted-foreground">Awaiting first poll…</div>
@@ -958,116 +897,15 @@ export default function App() {
                         />
                       </div>
                     </div>
+                    {acc.last_error && (
+                      <p className="mt-2 truncate text-xs text-amber-700 dark:text-amber-400" title={acc.last_error}>
+                        Last error{acc.last_error_at ? ` (${fmtAgo(acc.last_error_at, nowSec)})` : ""}: {acc.last_error}
+                      </p>
+                    )}
                     {acc.morph && <MorphBreakdown usage={acc.morph} />}
                   </article>
                 );
               })}
-            </div>
-          ) : (
-            <div className="overflow-x-auto border-y border-border">
-              <table className="w-full table-fixed border-collapse text-left min-w-[760px]">
-                <thead>
-                  <tr className="border-b border-border text-[11px] font-medium text-muted-foreground">
-                    {(
-                      [
-                        { key: "email", label: "Account", cls: "w-[180px] py-2.5 pr-4" },
-                        { key: null, label: "Status", cls: "w-[96px] px-3 py-2.5" },
-                        { key: "gw", label: "Gemini Weekly", cls: "px-3 py-2.5" },
-                        { key: "g5", label: "Gemini 5h", cls: "px-3 py-2.5" },
-                        { key: "cw", label: "Claude·GPT Weekly", cls: "px-3 py-2.5" },
-                        { key: "c5", label: "Claude·GPT 5h", cls: "py-2.5 pl-3" },
-                      ] as const
-                    ).map((col) => {
-                      const isActive = col.key !== null && params.sort === col.key;
-                      return (
-                        <th
-                          key={col.label}
-                          aria-sort={
-                            isActive ? (params.dir === "asc" ? "ascending" : "descending") : undefined
-                          }
-                          className={cn(col.cls, "font-medium")}
-                        >
-                          {col.key ? (
-                            <button
-                              type="button"
-                              onClick={() => toggleSort(col.key)}
-                              className={cn(
-                                "inline-flex items-center gap-1 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer",
-                                isActive && "text-foreground"
-                              )}
-                            >
-                              <span>{col.label}</span>
-                              {isActive ? (
-                                params.dir === "asc" ? (
-                                  <ArrowUp className="h-3 w-3" />
-                                ) : (
-                                  <ArrowDown className="h-3 w-3" />
-                                )
-                              ) : (
-                                <ArrowUpDown className="h-2.5 w-2.5 opacity-45" />
-                              )}
-                            </button>
-                          ) : (
-                            col.label
-                          )}
-                        </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/70">
-                  {filtered.map((acc: AccountUsage) => {
-                    const gw = findBucket(acc, "gemini", "weekly");
-                    const g5 = findBucket(acc, "gemini", "5h");
-                    const cw = findBucket(acc, "claude", "weekly");
-                    const c5 = findBucket(acc, "claude", "5h");
-                    const isBest = acc.email === pool.bestEmail && activeAccounts.length > 1;
-                    return (
-                      <tr key={acc.email} className="group transition-colors hover:bg-accent/35">
-                        <td className="py-3.5 pr-4 align-middle">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedEmail(acc.email)}
-                              className="truncate text-left text-[13px] font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-                            >
-                              {hideDomain ? shortEmail(acc.email) : acc.email}
-                            </button>
-                            {isBest && (
-                              <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-medium text-foreground">
-                                Recommended
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={(e) => handleCopyEmail(e, acc.email)}
-                              className="shrink-0 rounded p-0.5 text-muted-foreground/65 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
-                              aria-label={`Copy ${acc.email}`}
-                            >
-                              <Copy className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-3 py-3.5 align-middle">
-                          <StatusDot status={acc.status} />
-                        </td>
-                        {[gw, g5, cw, c5].map((b, i) => (
-                          <td
-                            key={i}
-                            className={cn("py-3.5 align-middle", i === 3 ? "pl-3" : "px-3")}
-                          >
-                            {b ? (
-                              <BucketRow bucket={b} nowSec={nowSec} tz={tz} hideLabel />
-                            ) : (
-                              <span className="text-xs text-muted-foreground">—</span>
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
             </div>
           )}
         </section>

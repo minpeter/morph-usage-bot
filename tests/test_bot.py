@@ -480,6 +480,22 @@ class BotTest(unittest.TestCase):
                 _mock.patch("time.sleep", return_value=None):
             self.assertFalse(bot._http_post_json("http://example/hook", {"text": "hi"}, "telegram"))
 
+    def test_last_error_persisted_redacted_and_cleared_on_recovery(self):
+        t1 = utc(2026, 12, 2, 1, 0)
+        self.assertEqual(self.poll(SAMPLE, t1), 0)
+        t2 = t1 + dt.timedelta(minutes=30)
+        self.assertEqual(self.poll("Morph usage failed (HTTP 401) bad key %s" % MORPH_TOKEN, t2), 2)
+        err_acc = bot.load_state(bot.STATE_FILE)["accounts"]["organization"]
+        self.assertIn("HTTP 401", err_acc.get("last_error", ""))
+        self.assertNotIn(MORPH_TOKEN, err_acc.get("last_error", ""))
+        self.assertEqual(err_acc.get("last_error_at"), int(t2.timestamp()))
+
+        t3 = t2 + dt.timedelta(minutes=30)
+        self.assertEqual(self.poll(SAMPLE, t3), 0)
+        ok_acc = bot.load_state(bot.STATE_FILE)["accounts"]["organization"]
+        self.assertNotIn("last_error", ok_acc)
+        self.assertNotIn("last_error_at", ok_acc)
+
 
 if __name__ == "__main__":
     unittest.main()

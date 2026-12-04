@@ -1082,6 +1082,8 @@ def _handle_fetch_error(notifiers, acc_state, raw, exc, now, dry_run=False, emai
         return
     streak = int(acc_state.get("fail_streak", 0)) + 1
     acc_state["fail_streak"] = streak
+    acc_state["last_error"] = redact(snippet)[:240]
+    acc_state["last_error_at"] = int(now.timestamp())
     low_snip = snippet.lower()
     is_auth_err = any(k in low_snip for k in ("sign in", "login", "auth", "credential", "token"))
     if ((streak >= FAIL_STREAK_ALERT or is_auth_err)
@@ -1236,6 +1238,8 @@ def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
                         observe(e["groups"], e["acc_state"], now, False, [], update_daily=False)
                         e["acc_state"].pop("fail_streak", None)
                         e["acc_state"].pop("last_error_alert", None)
+                        e["acc_state"].pop("last_error", None)
+                        e["acc_state"].pop("last_error_at", None)
                     save_state(STATE_FILE, state)
                 return 2 if any_error else 0
 
@@ -1257,6 +1261,8 @@ def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
                 observe(e["groups"], e["acc_state"], now, was_posted, e["reasons"], update_daily=False)
                 e["acc_state"].pop("fail_streak", None)
                 e["acc_state"].pop("last_error_alert", None)
+                e["acc_state"].pop("last_error", None)
+                e["acc_state"].pop("last_error_at", None)
 
             now_ts = int(now.timestamp())
             if daily_due or (not any_error and (force or len(to_post) == len(accounts))):
@@ -1320,6 +1326,9 @@ def run(args, stdin=None, now=None, fetcher=None):
             if not args.dry_run:
                 observe(groups, state, now, False, reasons)
                 state.pop("fail_streak", None)
+                state.pop("last_error_alert", None)
+                state.pop("last_error", None)
+                state.pop("last_error_at", None)
                 save_state(STATE_FILE, state)
             return 0
         text = format_message(groups, reasons, now, rates=compute_rates(groups, state, now))
@@ -1332,6 +1341,8 @@ def run(args, stdin=None, now=None, fetcher=None):
         observe(groups, state, now, True, reasons)
         state.pop("last_error_alert", None)
         state.pop("fail_streak", None)
+        state.pop("last_error", None)
+        state.pop("last_error_at", None)
         save_state(STATE_FILE, state)
         return 0
     finally:

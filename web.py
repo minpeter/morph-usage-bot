@@ -258,6 +258,8 @@ def build_usage_payload(now=None):
             "email": email,
             "status": status,
             "fail_streak": fail_streak,
+            "last_error": acc.get("last_error") or None,
+            "last_error_at": int(acc.get("last_error_at", 0) or 0),
             "last_seen": int(acc.get("last_seen", 0) or 0),
             "last_post": int(acc.get("last_post", 0) or 0),
             "groups": groups_out,
@@ -311,6 +313,193 @@ MORPH_BRAND_PATH = (
     "18.1211L8.93457 16.7666C9.59795 16.6008 10.1314 16.1067 10.3477 15.458L11.5439 11.8672C11.8162 "
     "11.0507 12.5807 10.5 13.4414 10.5H16.5586Z"
 )
+
+
+def _prom_escape(value):
+    return (
+        str(value)
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+    )
+
+
+def _prom_labels(pairs):
+    if not pairs:
+        return ""
+    return "{" + ",".join('%s="%s"' % (k, _prom_escape(v)) for k, v in pairs) + "}"
+
+
+def _build_health_payload(now=None):
+    """Aggregate health & freshness snapshot without exposing secrets."""
+    payload = build_usage_payload(now=now)
+    accounts = payload.get("accounts") or []
+    now_ts = int(payload.get("generated_at") or 0)
+    poll_min = int(payload.get("poll_interval_min") or 30)
+    last_seen = max((int(a.get("last_seen") or 0) for a in accounts), default=0)
+    age = max(0, now_ts - last_seen) if last_seen > 0 else None
+    stale_limit = poll_min * 60 * 2 + 120
+    stale = bool(accounts) and (age is None or age > stale_limit)
+    accounts_error = sum(1 for a in accounts if a.get("status") == "error")
+    return {
+        "ok": True,
+        "stale": stale,
+        "accounts": len(accounts),
+        "accounts_error": accounts_error,
+        "last_seen": last_seen,
+        "last_seen_age_secs": age,
+        "poll_interval_min": poll_min,
+    }
+
+
+def build_prometheus_metrics(payload):
+    """Render Prometheus text exposition format (0.0.4) from a sanitized Morph usage payload."""
+    accounts = payload.get("accounts") or []
+    status_counts = {s: 0 for s in ("ok", "low", "exhausted", "error", "pending")}
+    for acc in accounts:
+        st = acc.get("status", "pending")
+        if st in status_counts:
+            status_counts[st] += 1
+
+    lines = [
+        "# HELP morph_up Whether morph-usage-bot web exporter is up.",
+        "# TYPE morph_up gauge",
+        "morph_up 1",
+        "# HELP morph_accounts_total Number of monitored Morph accounts by status.",
+        "# TYPE morph_accounts_total gauge",
+    ]
+    for st in ("ok", "low", "exhausted", "error", "pending"):
+        lines.append("morph_accounts_total%s %d" % (_prom_labels([("status", st)]), status_counts[st]))
+
+    sections = {
+        "last_seen": [],
+        "fail": [],
+        "rem": [],
+        "reset": [],
+        "rate": [],
+        "daily_limit": [],
+        "daily_spent": [],
+        "daily_rem": [],
+        "mtd_spend": [],
+        "mtd_req": [],
+        "mtd_tok": [],
+        "rl_status": [],
+        "rl_ts": [],
+        "rl_lim": [],
+        "rl_rem": [],
+        "rl_blim": [],
+        "rl_brem": [],
+        "rl_areq_lim": [],
+        "rl_areq_rem": [],
+    }
+
+    rl_statuses = ("ok", "partial", "limited", "daily_limit", "capacity", "error")
+
+    for acc in accounts:
+        email = acc.get("email", "")
+        al = _prom_labels([("account", email)])
+        sections["last_seen"].append("morph_account_last_seen_timestamp_seconds%s %d" % (al, int(acc.get("last_seen") or 0)))
+        sections["fail"].append("morph_account_fail_streak%s %d" % (al, int(acc.get("fail_streak") or 0)))
+        for g in acc.get("groups") or []:
+            gname = g.get("name", "")
+            for b in g.get("buckets") or []:
+                win = b.get("window", "")
+                bl = _prom_labels([("account", email), ("group", gname), ("window", win)])
+                if not b.get("disabled", False):
+                    sections["rem"].append("morph_quota_remaining_ratio%s %.4f" % (bl, float(b.get("remaining") or 0.0)))
+                if b.get("reset_ts") is not None:
+                    sections["reset"].append("morph_quota_reset_timestamp_seconds%s %d" % (bl, int(b["reset_ts"])))
+                if b.get("rate_pct_per_hour") is not None:
+                    sections["rate"].append("morph_quota_burn_rate_pct_per_hour%s %.4f" % (bl, float(b["rate_pct_per_hour"])))
+
+        morph_data = acc.get("morph") if isinstance(acc.get("morph"), dict) else None
+        if morph_data:
+            allowance = morph_data.get("ultraDailyAllowance")
+            if isinstance(allowance, dict) and allowance.get("limit") is not None and allowance.get("spent") is not None:
+                try:
+                    lim = float(allowance["limit"])
+                    spent = float(allowance["spent"])
+                    sections["daily_limit"].append("morph_daily_allowance_limit_usd%s %.4f" % (al, lim))
+                    sections["daily_spent"].append("morph_daily_allowance_spent_usd%s %.4f" % (al, spent))
+                    sections["daily_rem"].append("morph_daily_allowance_remaining_usd%s %.4f" % (al, max(0.0, lim - spent)))
+                except (TypeError, ValueError):
+                    pass
+            total = morph_data.get("total")
+            if isinstance(total, dict):
+                try:
+                    sections["mtd_spend"].append("morph_mtd_spend_usd%s %.4f" % (al, float(total.get("spend") or 0)))
+                    sections["mtd_req"].append("morph_mtd_requests_total%s %d" % (al, int(total.get("requests") or 0)))
+                    for kind, key in (("input", "inputTokens"), ("cached_input", "cachedInputTokens"), ("output", "outputTokens")):
+                        tl = _prom_labels([("account", email), ("kind", kind)])
+                        sections["mtd_tok"].append("morph_mtd_tokens_total%s %d" % (tl, int(total.get(key) or 0)))
+                except (TypeError, ValueError):
+                    pass
+
+        rate_limits = acc.get("rate_limits") if isinstance(acc.get("rate_limits"), dict) else {}
+        for key in sorted(rate_limits):
+            sample = rate_limits[key]
+            if not isinstance(sample, dict):
+                continue
+            model = sample.get("model") or key
+            api_id = sample.get("api_id") or key
+            cur_status = str(sample.get("status") or "error")
+            for st in rl_statuses:
+                sl = _prom_labels([("account", email), ("model", model), ("api_id", api_id), ("status", st)])
+                sections["rl_status"].append("morph_ratelimit_probe_status%s %d" % (sl, 1 if cur_status == st else 0))
+            if sample.get("sampled_at") is not None:
+                ml = _prom_labels([("account", email), ("model", model), ("api_id", api_id)])
+                sections["rl_ts"].append("morph_ratelimit_sample_timestamp_seconds%s %d" % (ml, int(sample["sampled_at"])))
+            for direction in ("input", "output"):
+                bucket = sample.get(direction)
+                if not isinstance(bucket, dict):
+                    continue
+                dl = _prom_labels([("account", email), ("model", model), ("direction", direction)])
+                if bucket.get("limit") is not None:
+                    sections["rl_lim"].append("morph_ratelimit_limit_tokens%s %d" % (dl, int(bucket["limit"])))
+                if bucket.get("remaining") is not None:
+                    sections["rl_rem"].append("morph_ratelimit_remaining_tokens%s %d" % (dl, int(bucket["remaining"])))
+                burst = bucket.get("burst")
+                if isinstance(burst, dict):
+                    if burst.get("limit") is not None:
+                        sections["rl_blim"].append("morph_ratelimit_burst_limit_tokens%s %d" % (dl, int(burst["limit"])))
+                    if burst.get("remaining") is not None:
+                        sections["rl_brem"].append("morph_ratelimit_burst_remaining_tokens%s %d" % (dl, int(burst["remaining"])))
+            acct_req = (sample.get("account") or {}).get("requests") if isinstance(sample.get("account"), dict) else None
+            if isinstance(acct_req, dict):
+                al_m = _prom_labels([("account", email), ("model", model)])
+                if acct_req.get("limit") is not None:
+                    sections["rl_areq_lim"].append("morph_ratelimit_account_requests_limit%s %d" % (al_m, int(acct_req["limit"])))
+                if acct_req.get("remaining") is not None:
+                    sections["rl_areq_rem"].append("morph_ratelimit_account_requests_remaining%s %d" % (al_m, int(acct_req["remaining"])))
+
+    meta = [
+        ("last_seen", "morph_account_last_seen_timestamp_seconds", "Unix timestamp of last successful usage poll."),
+        ("fail", "morph_account_fail_streak", "Consecutive usage poll failure count."),
+        ("rem", "morph_quota_remaining_ratio", "Remaining quota ratio (0 to 1)."),
+        ("reset", "morph_quota_reset_timestamp_seconds", "Next scheduled quota reset Unix timestamp."),
+        ("rate", "morph_quota_burn_rate_pct_per_hour", "Observed quota burn rate in percentage points per hour."),
+        ("daily_limit", "morph_daily_allowance_limit_usd", "Morph Ultra daily allowance limit in USD equivalent."),
+        ("daily_spent", "morph_daily_allowance_spent_usd", "Morph Ultra daily allowance spent in USD equivalent."),
+        ("daily_rem", "morph_daily_allowance_remaining_usd", "Morph Ultra daily allowance remaining in USD equivalent."),
+        ("mtd_spend", "morph_mtd_spend_usd", "Month-to-date billed spend in USD."),
+        ("mtd_req", "morph_mtd_requests_total", "Month-to-date total API requests."),
+        ("mtd_tok", "morph_mtd_tokens_total", "Month-to-date token counts by kind."),
+        ("rl_status", "morph_ratelimit_probe_status", "One-hot probe status per model (1=active status)."),
+        ("rl_ts", "morph_ratelimit_sample_timestamp_seconds", "Unix timestamp of the latest rate-limit header sample."),
+        ("rl_lim", "morph_ratelimit_limit_tokens", "Per-minute token limit from Ultra headers/catalog."),
+        ("rl_rem", "morph_ratelimit_remaining_tokens", "Current-minute remaining tokens from Ultra headers."),
+        ("rl_blim", "morph_ratelimit_burst_limit_tokens", "Burst reserve token capacity."),
+        ("rl_brem", "morph_ratelimit_burst_remaining_tokens", "Burst reserve remaining tokens."),
+        ("rl_areq_lim", "morph_ratelimit_account_requests_limit", "Account-wide request rate limit."),
+        ("rl_areq_rem", "morph_ratelimit_account_requests_remaining", "Account-wide remaining requests."),
+    ]
+    for key, metric, help_text in meta:
+        if sections[key]:
+            lines.append("# HELP %s %s" % (metric, help_text))
+            lines.append("# TYPE %s gauge" % metric)
+            lines.extend(sections[key])
+
+    return "\n".join(lines) + "\n"
 
 
 def _svg_escape(text):
@@ -1099,10 +1288,29 @@ def make_handler(refresh_runner=None):
 
         def _handle_get(self, send_body=True):
             path = urlparse(self.path).path
-            if path == "/healthz":
-                return self._send(200, '{"ok":true}\n', "application/json; charset=utf-8", send_body=send_body)
+            if path in ("/healthz", "/readyz"):
+                try:
+                    health = _build_health_payload()
+                except Exception:
+                    traceback.print_exc(file=sys.stderr)
+                    return self._send(500, '{"ok":false,"error":"internal error"}\n',
+                                      "application/json; charset=utf-8", send_body=send_body)
+                ready = (not health["stale"]) and (
+                    health["accounts"] == 0 or health["accounts_error"] < health["accounts"]
+                )
+                code = 200 if (path == "/healthz" or ready) else 503
+                return self._send(code, json.dumps(health) + "\n",
+                                  "application/json; charset=utf-8", send_body=send_body)
             if not self._require_auth(send_body=send_body):
                 return
+            if path == "/metrics":
+                try:
+                    payload = build_usage_payload()
+                    body = build_prometheus_metrics(payload)
+                except Exception:
+                    traceback.print_exc(file=sys.stderr)
+                    return self._send(500, "# internal error\n", "text/plain; charset=utf-8", send_body=send_body)
+                return self._send(200, body, "text/plain; version=0.0.4; charset=utf-8", send_body=send_body)
             if path == "/api/usage":
                 try:
                     payload = build_usage_payload()

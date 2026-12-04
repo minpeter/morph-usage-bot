@@ -8,15 +8,21 @@ on:
 
 jobs:
   python-and-scripts:
-    name: Python tests & shell lint
+    name: Python tests, lint & shellcheck
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Check shell script syntax
-        run: bash -n deploy.sh install.sh
+      - name: Check shell scripts
+        run: |
+          bash -n deploy.sh install.sh
+          shellcheck deploy.sh install.sh
+      - name: Lint Python
+        run: |
+          pip install --quiet ruff
+          ruff check --select E9,F63,F7,F82,F401,F841 bot.py web.py tests/
       - name: Run Python unit tests
         run: python3 -m unittest discover -s tests -v
 

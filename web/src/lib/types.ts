@@ -93,6 +93,8 @@ export interface AccountUsage {
   email: string;
   status: "ok" | "low" | "exhausted" | "error" | "pending";
   fail_streak: number;
+  last_error?: string | null;
+  last_error_at?: number;
   last_seen: number;
   last_post: number;
   groups: ModelGroup[];
