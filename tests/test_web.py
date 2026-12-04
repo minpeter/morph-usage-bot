@@ -196,7 +196,15 @@ class WebTest(unittest.TestCase):
         now = dt.datetime.now(UTC)
         now_ts = int(now.timestamp())
         reset = (now + dt.timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        sample = json.load(open(os.path.join(HERE, "sample_usage.json")))
+        with open(os.path.join(HERE, "sample_usage.json")) as f:
+            sample = json.load(f)
+        rate_sample = bot.parse_rate_headers(bot.RATE_LIMIT_MODELS[0], headers={
+            "x-morph-ultra-uncached-input-limit": "24290",
+            "x-morph-ultra-uncached-input-remaining": "23815",
+            "x-morph-ultra-output-limit": "6162",
+            "x-morph-ultra-output-remaining": "6162",
+        })
+        rate_sample["sampled_at"] = now_ts
         state = {"version": 2, "accounts": {"organization": {
             "email": "organization",
             "last_seen": now_ts,
@@ -206,6 +214,7 @@ class WebTest(unittest.TestCase):
             }},
             "history": {"ultra-daily": [[now_ts - 3600, 0.60, reset], [now_ts, 0.50, reset]]},
             "morph": sample,
+            "rate_limits": {"kimi": rate_sample},
         }}}
         bot.save_state(bot.STATE_FILE, state)
         code, _, body = self.req("/api/usage")
@@ -220,6 +229,8 @@ class WebTest(unittest.TestCase):
         self.assertEqual(bucket["pct"], 50)
         self.assertEqual(bucket["rate"], "-10%/h")
         self.assertEqual(account["morph"]["total"]["requests"], 48)
+        self.assertEqual(account["rate_limits"]["kimi"]["input"]["remaining"], 23815)
+        self.assertEqual(account["rate_limits"]["kimi"]["output"]["limit"], 6162)
         self.assertEqual(data["upcoming_resets"][0]["window"], "daily")
 
     def test_pending_null_remaining_rate_numeric_and_uncapped_resets(self):

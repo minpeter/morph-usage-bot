@@ -79,6 +79,11 @@ SEND_ATTEMPTS = 4
 HTTP_TIMEOUT = 20
 
 MORPH_USAGE_PATH = "/api/v1/account/usage"
+MORPH_PUBLIC_BASE = os.environ.get("MORPH_PUBLIC_BASE", "https://www.morphllm.com").rstrip("/")
+RATE_LIMIT_MODELS = (
+    {"key": "kimi", "api_id": "kimi-latest", "name": "Kimi K3.1", "metadata_id": "morph-kimik31"},
+    {"key": "deepseek", "api_id": "morph-dsv41flash-1017", "name": "DeepSeek V4.1 Flash", "metadata_id": "morph-dsv41flash-1017"},
+)
 
 STRINGS = {
     "en": {
@@ -268,6 +273,165 @@ def fetch_account_usage(account_dir=None):
         return "Morph usage failed (HTTP %d) %s" % (e.code, snippet)
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         return "Morph usage failed (%s)" % getattr(e, "reason", e)
+
+
+# ------------------------------------------------------- live rate limits
+def _header_int(headers, name):
+    value = headers.get(name.lower())
+    if value is None:
+        return None
+    try:
+        return max(0, int(str(value).rstrip("s")))
+    except (TypeError, ValueError):
+        return None
+
+
+def _empty_rate_bucket():
+    return {
+        "limit": None,
+        "remaining": None,
+        "burst": {"state": None, "limit": None, "remaining": None, "reset_secs": None},
+    }
+
+
+def parse_rate_headers(spec, status=200, headers=None, error=None):
+    """Convert official Ultra response headers into a sanitized model sample."""
+    headers = {str(k).lower(): v for k, v in (headers or {}).items()}
+    sample = {"key": spec["key"], "model": spec["name"], "api_id": spec["api_id"],
+              "status": "ok", "error": error, "retry_after_secs": _header_int(headers, "retry-after"),
+              "input": _empty_rate_bucket(), "output": _empty_rate_bucket()}
+    for field, header_prefix in (("input", "uncached-input"), ("output", "output")):
+        bucket = sample[field]
+        base = "x-morph-ultra-%s-" % header_prefix
+        bucket["limit"] = _header_int(headers, base + "limit")
+        bucket["remaining"] = _header_int(headers, base + "remaining")
+        bucket["burst"] = {
+            "state": headers.get(base + "burst"),
+            "limit": None,
+            "remaining": _header_int(headers, base + "burst-remaining"),
+            "reset_secs": _header_int(headers, base + "burst-reset"),
+        }
+    sample["account"] = {
+        "requests": {
+            "limit": _header_int(headers, "x-ratelimit-limit-requests"),
+            "remaining": _header_int(headers, "x-ratelimit-remaining-requests"),
+            "reset_secs": _header_int(headers, "x-ratelimit-reset-requests"),
+        },
+        "tokens": {
+            "limit": _header_int(headers, "x-ratelimit-limit-tokens"),
+            "remaining": _header_int(headers, "x-ratelimit-remaining-tokens"),
+            "reset_secs": _header_int(headers, "x-ratelimit-reset-tokens"),
+        },
+    }
+    if error:
+        metered_out = any(sample[field]["remaining"] == 0 for field in ("input", "output"))
+        if metered_out and "overload" not in str(error).lower() and "capacity" not in str(error).lower():
+            sample["status"] = "limited"
+        else:
+            sample["status"] = "capacity" if status == 429 else "error"
+    elif sample["input"]["remaining"] is None or sample["output"]["remaining"] is None:
+        sample["status"] = "partial"
+    return sample
+
+
+def fetch_ultra_plan_metadata(spec):
+    """Read live configured limits (not remaining gauges) from Morph's public catalog."""
+    url = MORPH_PUBLIC_BASE + "/api/models/json?prices=list"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "morph-usage-bot/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as response:
+            data = json.loads(response.read(MAX_STDIN_BYTES).decode("utf-8"))
+        for model in data.get("data", []):
+            if model.get("id") != spec["metadata_id"] or model.get("variant"):
+                continue
+            plan = model.get("ultra_plan") or {}
+            burst = plan.get("burst") or {}
+            return {
+                "input_limit": plan.get("uncached_input_tokens_per_minute"),
+                "output_limit": plan.get("output_tokens_per_minute"),
+                "input_burst_limit": burst.get("uncached_input_tokens"),
+                "output_burst_limit": burst.get("output_tokens"),
+            }
+    except (OSError, ValueError, TypeError):
+        pass
+    return {}
+
+
+def _apply_rate_metadata(sample, metadata):
+    for field, prefix in (("input", "input"), ("output", "output")):
+        bucket = sample[field]
+        if bucket["limit"] is None:
+            bucket["limit"] = metadata.get(prefix + "_limit")
+        if bucket["burst"]["limit"] is None:
+            bucket["burst"]["limit"] = metadata.get(prefix + "_burst_limit")
+    return sample
+
+
+def fetch_rate_limit_sample(spec):
+    """One max_tokens=1 request captures live official headers; no tokens are inferred on page views."""
+    key = _runtime.get("morph_api_key")
+    if not key:
+        return parse_rate_headers(spec, error="MORPH_API_KEY is not configured")
+    body = json.dumps({
+        "model": spec["api_id"],
+        "messages": [{"role": "user", "content": "."}],
+        "max_tokens": 1,
+        "temperature": 0,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        MORPH_API_BASE + "/v1/chat/completions", data=body, method="POST",
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json",
+                 "User-Agent": "morph-usage-bot/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            # The response is at most one output token; headers are the payload we need.
+            response.read(65536)
+            return parse_rate_headers(spec, status=response.status, headers=response.headers)
+    except urllib.error.HTTPError as e:
+        headers = e.headers
+        status = e.code
+        raw = e.read(4096).decode("utf-8", "replace")
+        e.close()
+        message = "HTTP %d" % status
+        try:
+            error = json.loads(raw).get("error", {})
+            message = error.get("message") or message
+        except ValueError:
+            pass
+        return parse_rate_headers(spec, status=status, headers=headers, error=redact(message)[:180])
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return parse_rate_headers(spec, error=redact(getattr(e, "reason", e)))
+
+
+def probe_rate_limits(now=None, dry_run=False, fetcher=None, metadata_fetcher=None):
+    """Sample every included model and atomically update only live rate-limit state."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    fetcher = fetcher or fetch_rate_limit_sample
+    metadata_fetcher = metadata_fetcher or fetch_ultra_plan_metadata
+    samples = []
+    for spec in RATE_LIMIT_MODELS:
+        sample = fetcher(spec)
+        if sample["input"]["limit"] is None or sample["output"]["limit"] is None:
+            sample = _apply_rate_metadata(sample, metadata_fetcher(spec))
+        sample["sampled_at"] = int(now.timestamp())
+        samples.append(sample)
+    if dry_run:
+        print(json.dumps(samples, indent=2, sort_keys=True))
+        return 0
+
+    os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True)
+    with open(STATE_FILE + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = load_state(STATE_FILE)
+        ensure_v2_state(state, default_email=_runtime["morph_account_label"])
+        account = state["accounts"].setdefault(
+            _runtime["morph_account_label"], {"email": _runtime["morph_account_label"]})
+        account.setdefault("email", _runtime["morph_account_label"])
+        account["rate_limits"] = {sample["key"]: sample for sample in samples}
+        save_state(STATE_FILE, state)
+    log("rate limits sampled (%s)" % ", ".join("%s:%s" % (s["key"], s["status"]) for s in samples))
+    return 0 if any(s["status"] != "error" for s in samples) else 2
 
 
 # ---------------------------------------------------------------- parsing
@@ -1109,6 +1273,9 @@ def run(args, stdin=None, now=None, fetcher=None):
     if getattr(args, "poll_accounts", False):
         return poll_accounts(notifiers, now, force=args.force, dry_run=args.dry_run, fetcher=fetcher)
 
+    if getattr(args, "probe_rate_limits", False):
+        return probe_rate_limits(now=now, dry_run=args.dry_run)
+
     raw = (stdin if stdin is not None else sys.stdin).read(MAX_STDIN_BYTES)
 
     os.makedirs(os.path.dirname(STATE_FILE) or ".", exist_ok=True) if not args.dry_run else None
@@ -1160,8 +1327,11 @@ def main(argv=None):
                     help="check saved state for buckets resetting within 1 hour")
     ap.add_argument("--poll-accounts", action="store_true",
                     help="poll the configured Morph account and send notifications")
+    ap.add_argument("--probe-rate-limits", action="store_true",
+                    help="sample live per-model rate-limit headers with max_tokens=1")
     args = ap.parse_args(argv)
-    if not args.test and not args.check_reminders and not args.poll_accounts and sys.stdin.isatty():
+    if (not args.test and not args.check_reminders and not args.poll_accounts
+            and not args.probe_rate_limits and sys.stdin.isatty()):
         ap.error("pipe Morph usage JSON into stdin (or use --poll-accounts / --check-reminders / --test)")
     return run(args)
 

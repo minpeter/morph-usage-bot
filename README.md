@@ -7,13 +7,13 @@
 
 Morph Ultra daily-allowance dashboard and notifier for **Telegram**, **Discord**, and **Slack**. Hard-forked from [agy-usage-bot](https://github.com/minpeter/agy-usage-bot), with the collector, data model, UI, deployment paths, and services made independent.
 
-Uses Morph's official, read-only [`GET /api/v1/account/usage`](https://docs.morphllm.com/api-reference/endpoint/account-usage-get) endpoint. No inference request is made, so monitoring consumes no tokens.
+Uses Morph's official [`GET /api/v1/account/usage`](https://docs.morphllm.com/api-reference/endpoint/account-usage-get) endpoint for account history and official Ultra response headers for live limits. A separate probe sends **one `max_tokens=1` completion request per model every 30 seconds**; page views only read saved samples and generate no inference traffic.
 
 ## What it shows
 
+- **Real-time per-model rate limits**: current-minute uncached-input and output tokens remaining/used, burst reserves/refill state, standard account request limits, and sample age from official response headers. Capacity 429s never become fake zero-usage gauges.
 - **Shared Ultra daily allowance**: remaining percentage and USD-equivalent amount, the official limit/spent values, burn rate, predicted depletion, and the next `00:00 UTC` reset.
 - **Honest model breakdown**: requests, uncached input, cached input, output tokens, and cache share per model. The shared allowance is not duplicated into fake per-model quotas.
-- **Model-level limit visualization**: a stacked bar apportions the exact official daily spend by relative list-price token cost, with every model allocation visibly marked as an **estimate**. Exact token/request totals stay beside it, unknown models never receive invented prices, and allocations reconcile to the official shared total.
 - **Month-to-date totals**: actual spend (included Ultra usage is `$0`), requests, and tokens.
 - **24-hour timeline only**: past and projected allowance depletion with the exact daily refill. It deliberately does not extrapolate unreported future weekly resets.
 - **Polished web UI**: light/dark/system themes, live favicon gauge, detail history, shareable `/state.svg`, JSON/health endpoints, and cooldown-limited manual refresh.
@@ -75,7 +75,8 @@ Deployment is idempotent. Services and data are independent of the AGY bot:
 /opt/morph-usage-bot/{bot.py,web.py,poll.sh,web-dist/}
 /etc/morph-usage-bot/config.env                  # mode 0600
 /var/lib/morph-usage-bot/state.json
-morph-usage-poll.{service,timer}                 # every 30 minutes
+morph-usage-poll.{service,timer}                 # account usage every 30 minutes
+morph-usage-ratelimit.{service,timer}            # one-token-per-model probe every 30 seconds
 morph-usage-remind.{service,timer}               # every 5 minutes
 morph-usage-web.service
 ```
@@ -87,7 +88,7 @@ morph-usage-web.service
 - `POST /api/refresh` — polls Morph; 60-second cooldown and CSRF guard
 - `GET /state.svg` — dark share card; `?theme=light` also available
 
-The `accounts[].morph` object contains the whitelisted `total`, `days`, `models`, and `ultraDailyAllowance` metrics. Unknown API response fields and credentials are not persisted.
+The `accounts[].morph` object contains the whitelisted `total`, `days`, `models`, and `ultraDailyAllowance` metrics. `accounts[].rate_limits` contains only sanitized response-header values and timestamps—never generated content. Unknown API response fields and credentials are not persisted.
 
 ## Configuration
 

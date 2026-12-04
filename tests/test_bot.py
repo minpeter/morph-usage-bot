@@ -29,8 +29,30 @@ def with_allowance(spent=35, limit=70, reset="2026-12-03T00:00:00.000Z"):
     return data
 
 
+def ultra_headers():
+    return {
+        "x-morph-ultra-uncached-input-limit": "24290",
+        "x-morph-ultra-uncached-input-remaining": "23815",
+        "x-morph-ultra-uncached-input-burst": "refilling",
+        "x-morph-ultra-uncached-input-burst-remaining": "0",
+        "x-morph-ultra-uncached-input-burst-reset": "3103",
+        "x-morph-ultra-output-limit": "6162",
+        "x-morph-ultra-output-remaining": "6162",
+        "x-morph-ultra-output-burst": "ready",
+        "x-morph-ultra-output-burst-remaining": "18486",
+        "x-morph-ultra-output-burst-reset": "0",
+        "x-ratelimit-limit-requests": "1000",
+        "x-ratelimit-remaining-requests": "994",
+        "x-ratelimit-reset-requests": "51s",
+        "x-ratelimit-limit-tokens": "10000000",
+        "x-ratelimit-remaining-tokens": "9151428",
+        "x-ratelimit-reset-tokens": "51s",
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     requests = []
+    rate_requests = []
     script = []
 
     def _reply(self, status, body, headers=None):
@@ -52,7 +74,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers["Content-Length"])
-        Handler.requests.append((self.path, json.loads(self.rfile.read(size))))
+        payload = json.loads(self.rfile.read(size))
+        if self.path.endswith("/v1/chat/completions"):
+            Handler.rate_requests.append((payload, self.headers.get("Authorization")))
+            item = Handler.script.pop(0) if Handler.script else (200, {"choices": []}, ultra_headers())
+            self._reply(item[0], item[1], item[2] if len(item) > 2 else {})
+            return
+        Handler.requests.append((self.path, payload))
         item = Handler.script.pop(0) if Handler.script else (200, {"ok": True})
         self._reply(item[0], item[1], item[2] if len(item) > 2 else {})
 
@@ -74,7 +102,7 @@ class BotTest(unittest.TestCase):
         cls.srv.shutdown()
 
     def setUp(self):
-        Handler.requests, Handler.script = [], []
+        Handler.requests, Handler.rate_requests, Handler.script = [], [], []
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         bot.STATE_FILE = os.path.join(self.tmp.name, "state.json")
@@ -248,6 +276,87 @@ class BotTest(unittest.TestCase):
         self.assertEqual(bot.window_label("daily"), "Daily")
         self.poll(SAMPLE, utc(2026, 12, 2, 1, 0))
         self.assertIn("Ultra Daily", self.sent()[-1])
+
+    def test_parse_official_rate_limit_headers(self):
+        sample = bot.parse_rate_headers(bot.RATE_LIMIT_MODELS[0], headers=ultra_headers())
+        self.assertEqual(sample["status"], "ok")
+        self.assertEqual(sample["input"]["limit"], 24290)
+        self.assertEqual(sample["input"]["remaining"], 23815)
+        self.assertEqual(sample["input"]["burst"]["state"], "refilling")
+        self.assertEqual(sample["input"]["burst"]["reset_secs"], 3103)
+        self.assertEqual(sample["output"]["remaining"], 6162)
+        self.assertEqual(sample["account"]["requests"]["reset_secs"], 51)
+
+    def test_rate_probe_caps_output_and_discards_generated_content(self):
+        Handler.script = [(200, {"choices": [{"message": {"content": "not retained"}}]}, ultra_headers())]
+        sample = bot.fetch_rate_limit_sample(bot.RATE_LIMIT_MODELS[0])
+        body, authorization = Handler.rate_requests[-1]
+        self.assertEqual(body["max_tokens"], 1)
+        self.assertEqual(body["model"], "kimi-latest")
+        self.assertEqual(authorization, "Bearer " + MORPH_TOKEN)
+        self.assertEqual(sample["status"], "ok")
+        self.assertNotIn("not retained", json.dumps(sample))
+
+    def test_actual_zero_remaining_is_rate_limit_not_capacity(self):
+        headers = ultra_headers()
+        headers["x-morph-ultra-uncached-input-remaining"] = "0"
+        headers["Retry-After"] = "10"
+        sample = bot.parse_rate_headers(bot.RATE_LIMIT_MODELS[0], status=429, headers=headers,
+                                        error="Uncached input token limit reached")
+        self.assertEqual(sample["status"], "limited")
+        self.assertEqual(sample["retry_after_secs"], 10)
+        self.assertEqual(sample["input"]["remaining"], 0)
+
+    def test_rate_probe_capacity_429_has_no_fabricated_remaining(self):
+        standard = {k: v for k, v in ultra_headers().items() if k.startswith("x-ratelimit-")}
+        Handler.script = [(429, {"error": {"message": "Service temporarily overloaded", "code": "service_overloaded"}}, standard)]
+        sample = bot.fetch_rate_limit_sample(bot.RATE_LIMIT_MODELS[1])
+        self.assertEqual(sample["status"], "capacity")
+        self.assertIsNone(sample["input"]["remaining"])
+        self.assertIsNone(sample["output"]["remaining"])
+        self.assertEqual(sample["account"]["requests"]["remaining"], 994)
+
+    def test_probe_persists_only_live_samples_and_preserves_usage(self):
+        t = utc(2026, 12, 2, 0, 0)
+        self.poll(SAMPLE, t)
+        before = bot.load_state(bot.STATE_FILE)["accounts"]["organization"]
+        self.assertEqual(
+            bot.probe_rate_limits(
+                now=t + dt.timedelta(seconds=30),
+                fetcher=lambda spec: bot.parse_rate_headers(spec, headers=ultra_headers()),
+                metadata_fetcher=lambda spec: {},
+            ),
+            0,
+        )
+        after = bot.load_state(bot.STATE_FILE)["accounts"]["organization"]
+        self.assertEqual(after["morph"], before["morph"])
+        self.assertEqual(after["last_seen"], before["last_seen"])
+        self.assertEqual(set(after["rate_limits"]), {"kimi", "deepseek"})
+        self.assertEqual(after["rate_limits"]["kimi"]["sampled_at"], int((t + dt.timedelta(seconds=30)).timestamp()))
+
+    def test_capacity_metadata_supplies_limits_not_remaining_values(self):
+        standard = {k: v for k, v in ultra_headers().items() if k.startswith("x-ratelimit-")}
+        metadata = {
+            "input_limit": 400000,
+            "output_limit": 70000,
+            "input_burst_limit": 1200000,
+            "output_burst_limit": 210000,
+        }
+        rc = bot.probe_rate_limits(
+            now=utc(2026, 12, 2, 0, 0),
+            fetcher=lambda spec: bot.parse_rate_headers(spec, status=429, headers=standard,
+                                                        error="Service temporarily overloaded"),
+            metadata_fetcher=lambda spec: metadata,
+        )
+        self.assertEqual(rc, 0)
+        state = bot.load_state(bot.STATE_FILE)["accounts"]["organization"]["rate_limits"]
+        for sample in state.values():
+            self.assertEqual(sample["status"], "capacity")
+            self.assertEqual(sample["input"]["limit"], 400000)
+            self.assertEqual(sample["output"]["limit"], 70000)
+            self.assertEqual(sample["input"]["burst"]["limit"], 1200000)
+            self.assertIsNone(sample["input"]["remaining"])
+            self.assertIsNone(sample["output"]["remaining"])
 
     def test_no_morph_key_is_config_error(self):
         with open(bot.ENV_FILE, "w") as f:

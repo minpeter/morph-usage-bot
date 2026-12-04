@@ -74,6 +74,27 @@ RandomizedDelaySec=20
 [Install]
 WantedBy=timers.target
 UNIT
+cat > /etc/systemd/system/morph-usage-ratelimit.service <<UNIT
+[Unit]
+Description=Probe live Morph per-model rate-limit headers
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=$BOT_USER
+ExecStart=/opt/morph-usage-bot/bot.py --probe-rate-limits
+TimeoutStartSec=180
+UNIT
+cat > /etc/systemd/system/morph-usage-ratelimit.timer <<UNIT
+[Unit]
+Description=Probe Morph rate limits every 30 seconds
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=30s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
 cat > /etc/systemd/system/morph-usage-remind.service <<UNIT
 [Unit]
 Description=Check saved Morph state for pre-reset reminders
@@ -107,10 +128,10 @@ RestartSec=5
 WantedBy=multi-user.target
 UNIT
 
-chmod 644 /etc/systemd/system/morph-usage-poll.{service,timer} \
+chmod 644 /etc/systemd/system/morph-usage-poll.{service,timer} /etc/systemd/system/morph-usage-ratelimit.{service,timer} \
   /etc/systemd/system/morph-usage-remind.{service,timer} /etc/systemd/system/morph-usage-web.service
 systemctl daemon-reload
-systemctl enable --now morph-usage-poll.timer morph-usage-remind.timer morph-usage-web.service
+systemctl enable --now morph-usage-poll.timer morph-usage-ratelimit.timer morph-usage-remind.timer morph-usage-web.service
 systemctl restart morph-usage-web.service
 
 echo "install: done"

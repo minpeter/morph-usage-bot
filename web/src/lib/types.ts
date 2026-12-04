@@ -52,6 +52,35 @@ export interface MorphUsage {
   } | null;
 }
 
+export interface RateBurst {
+  state: "active" | "ready" | "refilling" | string | null;
+  limit: number | null;
+  remaining: number | null;
+  reset_secs: number | null;
+}
+
+export interface RateBucket {
+  limit: number | null;
+  remaining: number | null;
+  burst: RateBurst;
+}
+
+export interface ModelRateLimitSample {
+  key: string;
+  model: string;
+  api_id: string;
+  sampled_at: number;
+  status: "ok" | "partial" | "limited" | "capacity" | "error" | string;
+  error: string | null;
+  retry_after_secs: number | null;
+  input: RateBucket;
+  output: RateBucket;
+  account: {
+    requests: { limit: number | null; remaining: number | null; reset_secs: number | null };
+    tokens: { limit: number | null; remaining: number | null; reset_secs: number | null };
+  };
+}
+
 export interface AccountUsage {
   email: string;
   status: "ok" | "low" | "exhausted" | "error" | "pending";
@@ -60,6 +89,7 @@ export interface AccountUsage {
   last_post: number;
   groups: ModelGroup[];
   morph?: MorphUsage | null;
+  rate_limits?: Record<string, ModelRateLimitSample>;
 }
 
 export interface UpcomingReset {

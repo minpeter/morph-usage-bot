@@ -262,6 +262,7 @@ def build_usage_payload(now=None):
             "last_post": int(acc.get("last_post", 0) or 0),
             "groups": groups_out,
             "morph": acc.get("morph"),
+            "rate_limits": acc.get("rate_limits", {}),
         })
 
     upcoming.sort(key=lambda x: x["reset_ts"])

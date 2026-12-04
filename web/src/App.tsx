@@ -21,6 +21,7 @@ import { toast, Toaster } from "sonner";
 import { AccountDetailDialog } from "@/components/AccountDetailDialog";
 import { MorphLogo } from "@/components/MorphLogo";
 import { MorphBreakdown } from "@/components/MorphBreakdown";
+import { RateLimits } from "@/components/RateLimits";
 import { DisabledTrack, QuotaBar, StatusDot } from "@/components/QuotaPrimitives";
 import { Timeline } from "@/components/Timeline";
 import { ModelGlyph, modelKind } from "@/components/ModelGlyph";
@@ -281,7 +282,7 @@ export default function App() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ["usage"],
     queryFn: fetchUsage,
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
     staleTime: 15_000,
   });
 
@@ -689,6 +690,13 @@ export default function App() {
               </div>
             </div>
           </section>
+        )}
+
+        {data && accounts.length > 0 && (
+          <RateLimits
+            samples={pool.bestAccount?.rate_limits ?? accounts.find((a) => a.rate_limits)?.rate_limits}
+            nowSec={nowSec}
+          />
         )}
 
         {/* Accounts Section — unified open-canvas hairline list (zero stacked rounded card boxes) */}
