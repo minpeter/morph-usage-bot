@@ -13,6 +13,7 @@ Uses Morph's official, read-only [`GET /api/v1/account/usage`](https://docs.morp
 
 - **Shared Ultra daily allowance**: remaining percentage and USD-equivalent amount, the official limit/spent values, burn rate, predicted depletion, and the next `00:00 UTC` reset.
 - **Honest model breakdown**: requests, uncached input, cached input, output tokens, and cache share per model. The shared allowance is not duplicated into fake per-model quotas.
+- **Model-level limit visualization**: a stacked bar apportions the exact official daily spend by relative list-price token cost, with every model allocation visibly marked as an **estimate**. Exact token/request totals stay beside it, unknown models never receive invented prices, and allocations reconcile to the official shared total.
 - **Month-to-date totals**: actual spend (included Ultra usage is `$0`), requests, and tokens.
 - **24-hour timeline only**: past and projected allowance depletion with the exact daily refill. It deliberately does not extrapolate unreported future weekly resets.
 - **Polished web UI**: light/dark/system themes, live favicon gauge, detail history, shareable `/state.svg`, JSON/health endpoints, and cooldown-limited manual refresh.

@@ -1,3 +1,4 @@
+import { estimateDailyAllowanceSplit, totalUncachedTokens, type DailyAllowanceSplit } from "@/lib/morph";
 import type { MorphCounts, MorphUsage } from "@/lib/types";
 
 function tokens(value: number): string {
@@ -17,6 +18,64 @@ function CacheShare({ counts }: { counts: MorphCounts }) {
   return <span className="tnum">{pct.toFixed(1)}%</span>;
 }
 
+const SEGMENT_COLORS = ["bg-foreground", "bg-foreground/45", "bg-foreground/25"];
+
+function AllowanceComposition({ split }: { split: DailyAllowanceSplit }) {
+  const scale = Math.max(split.limitUsd, split.spentUsd, 1);
+  const description = [
+    ...split.models.map((m) => `${m.model} approximately ${money(m.allocatedUsd)} (${m.limitPct.toFixed(1)} percent)`),
+    `Available ${money(split.remainingUsd)}`,
+  ].join(", ");
+
+  return (
+    <div className="space-y-2.5 border-b border-border/60 pb-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h4 className="text-xs font-medium text-foreground">Daily limit by model</h4>
+        <span className="text-[11px] text-muted-foreground">Estimated allocation</span>
+      </div>
+      <div
+        className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted"
+        role="img"
+        aria-label={`Estimated shared daily limit composition. ${description}`}
+      >
+        {split.models.map((model, i) => (
+          <span
+            key={model.model}
+            className={SEGMENT_COLORS[i % SEGMENT_COLORS.length]}
+            style={{ width: `${(model.allocatedUsd / scale) * 100}%` }}
+          />
+        ))}
+        <span
+          className="bg-foreground/[0.07] ring-1 ring-inset ring-border"
+          style={{ width: `${(split.remainingUsd / scale) * 100}%` }}
+        />
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[11px]">
+        {split.models.map((model, i) => (
+          <div
+            key={model.model}
+            className="flex items-center gap-1.5"
+            title="Estimated from exact uncached/cached input and output token counts at public list prices, then reconciled to the official shared total."
+          >
+            <span className={`h-2 w-2 rounded-[2px] ${SEGMENT_COLORS[i % SEGMENT_COLORS.length]}`} aria-hidden="true" />
+            <span className="text-muted-foreground">{model.model}</span>
+            <span className="font-medium text-foreground tnum">≈{money(model.allocatedUsd)}</span>
+            <span className="text-muted-foreground tnum">{model.limitPct.toFixed(1)}%</span>
+          </div>
+        ))}
+        <div className="flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-[2px] bg-foreground/[0.07] ring-1 ring-inset ring-border" aria-hidden="true" />
+          <span className="text-muted-foreground">Available</span>
+          <span className="font-medium text-foreground tnum">{money(split.remainingUsd)}</span>
+        </div>
+      </div>
+      <p className="text-[11px] leading-4 text-muted-foreground">
+        Model shares are estimated from token counts and public list prices, then normalized to the official shared total. They are not separate official model quotas.
+      </p>
+    </div>
+  );
+}
+
 /**
  * Model usage is deliberately separate from the allowance quota: every Ultra
  * model shares the same daily USD-equivalent limit, so repeating that percentage
@@ -26,6 +85,7 @@ export function MorphBreakdown({ usage }: { usage: MorphUsage }) {
   const allowance = usage.ultraDailyAllowance;
   const today = usage.days.find((d) => d.date === allowance?.date) ?? usage.days.at(-1) ?? null;
   const models = today?.models ?? [];
+  const split = estimateDailyAllowanceSplit(usage);
 
   return (
     <section className="relative z-10 mt-6 space-y-4 border-t border-border/70 pt-4">
@@ -40,6 +100,8 @@ export function MorphBreakdown({ usage }: { usage: MorphUsage }) {
           </p>
         )}
       </div>
+
+      {split && <AllowanceComposition split={split} />}
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[680px] border-collapse text-left text-xs">
@@ -73,7 +135,7 @@ export function MorphBreakdown({ usage }: { usage: MorphUsage }) {
                   </td>
                   <td className="px-3 py-2.5 text-right tnum">{model.requests.toLocaleString()}</td>
                   <td className="px-3 py-2.5 text-right tnum">
-                    {tokens(Math.max(0, model.inputTokens - model.cachedInputTokens))}
+                    {tokens(totalUncachedTokens(model))}
                   </td>
                   <td className="px-3 py-2.5 text-right tnum">{tokens(model.cachedInputTokens)}</td>
                   <td className="px-3 py-2.5 text-right tnum">{tokens(model.outputTokens)}</td>
@@ -90,7 +152,7 @@ export function MorphBreakdown({ usage }: { usage: MorphUsage }) {
                 <td className="pt-2.5 font-medium text-foreground">Total</td>
                 <td className="px-3 pt-2.5 text-right tnum">{today.requests.toLocaleString()}</td>
                 <td className="px-3 pt-2.5 text-right tnum">
-                  {tokens(Math.max(0, today.inputTokens - today.cachedInputTokens))}
+                  {tokens(totalUncachedTokens(today))}
                 </td>
                 <td className="px-3 pt-2.5 text-right tnum">{tokens(today.cachedInputTokens)}</td>
                 <td className="px-3 pt-2.5 text-right tnum">{tokens(today.outputTokens)}</td>
