@@ -409,10 +409,21 @@ def probe_rate_limits(now=None, dry_run=False, fetcher=None, metadata_fetcher=No
     now = now or dt.datetime.now(dt.timezone.utc)
     fetcher = fetcher or fetch_rate_limit_sample
     metadata_fetcher = metadata_fetcher or fetch_ultra_plan_metadata
+    previous = load_state(STATE_FILE).get("accounts", {}).get(
+        _runtime["morph_account_label"], {}).get("rate_limits", {}) if not dry_run else {}
     samples = []
     for spec in RATE_LIMIT_MODELS:
         sample = fetcher(spec)
-        if sample["input"]["limit"] is None or sample["output"]["limit"] is None:
+        old = previous.get(spec["key"], {})
+        for field in ("input", "output"):
+            # Response headers omit the reserve's total capacity. Reuse the last
+            # known public setting without ever carrying forward a remaining value.
+            if sample[field]["limit"] is None:
+                sample[field]["limit"] = old.get(field, {}).get("limit")
+            if sample[field]["burst"]["limit"] is None:
+                sample[field]["burst"]["limit"] = old.get(field, {}).get("burst", {}).get("limit")
+        if any(sample[field]["limit"] is None or sample[field]["burst"]["limit"] is None
+               for field in ("input", "output")):
             sample = _apply_rate_metadata(sample, metadata_fetcher(spec))
         sample["sampled_at"] = int(now.timestamp())
         samples.append(sample)

@@ -334,6 +334,32 @@ class BotTest(unittest.TestCase):
         self.assertEqual(set(after["rate_limits"]), {"kimi", "deepseek"})
         self.assertEqual(after["rate_limits"]["kimi"]["sampled_at"], int((t + dt.timedelta(seconds=30)).timestamp()))
 
+    def test_probe_reuses_only_burst_capacity_from_previous_sample(self):
+        t = utc(2026, 12, 2, 0, 0)
+        metadata = {
+            "input_limit": 24290, "output_limit": 6162,
+            "input_burst_limit": 72870, "output_burst_limit": 18486,
+        }
+        bot.probe_rate_limits(
+            now=t,
+            fetcher=lambda spec: bot.parse_rate_headers(spec, headers=ultra_headers()),
+            metadata_fetcher=lambda spec: metadata,
+        )
+        headers = ultra_headers()
+        headers["x-morph-ultra-uncached-input-remaining"] = "23814"
+
+        def no_extra_catalog_fetch(_spec):
+            raise AssertionError("catalog capacity should be reused")
+
+        bot.probe_rate_limits(
+            now=t + dt.timedelta(seconds=30),
+            fetcher=lambda spec: bot.parse_rate_headers(spec, headers=headers),
+            metadata_fetcher=no_extra_catalog_fetch,
+        )
+        sample = bot.load_state(bot.STATE_FILE)["accounts"]["organization"]["rate_limits"]["kimi"]
+        self.assertEqual(sample["input"]["burst"]["limit"], 72870)
+        self.assertEqual(sample["input"]["remaining"], 23814)  # current value, not the old sample
+
     def test_capacity_metadata_supplies_limits_not_remaining_values(self):
         standard = {k: v for k, v in ultra_headers().items() if k.startswith("x-ratelimit-")}
         metadata = {
