@@ -85,63 +85,13 @@ function BucketRow({
   bucket,
   nowSec,
   tz,
-  hideLabel = false,
 }: {
   bucket: Bucket;
   nowSec: number;
   tz: TzConfig;
-  hideLabel?: boolean;
 }) {
   const isWeekly = bucket.window === "weekly" || bucket.window === "daily";
   const label = windowLabelEn(bucket.window);
-
-  // Table cells compare many accounts at once, so they carry only the two values
-  // that differ across rows (percent + time left). Burn rate and forecasts live in
-  // the detail dialog; squeezing them in here made the columns collide.
-  if (hideLabel) {
-    if (bucket.disabled) {
-      return (
-        <div
-          className="space-y-1"
-          title="Unlocks on its own when the allowance resets"
-        >
-          <div className="flex items-baseline justify-between gap-2 whitespace-nowrap">
-            <span className="inline-flex items-center gap-1 text-[13px] text-muted-foreground">
-              <Lock className="h-2 w-2" aria-hidden="true" />
-              —
-            </span>
-            <span className="text-[11px] text-muted-foreground tnum">
-              {bucket.reset_ts ? fmtDelta(bucket.reset_ts - nowSec) : ""}
-            </span>
-          </div>
-          <DisabledTrack size={isWeekly ? "primary" : "secondary"} />
-        </div>
-      );
-    }
-
-    const cellForecast = evaluateForecast(bucket, nowSec, tz);
-    return (
-      <div
-        className="space-y-1"
-        title={[cellForecast?.summary, burnLabel(bucket.rate)].filter(Boolean).join(" · ") || undefined}
-      >
-        <div className="flex items-baseline justify-between gap-2 whitespace-nowrap">
-          <span className={cn("text-[13px] font-semibold tracking-tight tnum", textTone(bucket.pct))}>
-            {bucket.pct}%
-          </span>
-          <span className="text-[11px] text-muted-foreground tnum">
-            {bucket.reset_ts ? fmtDelta(bucket.reset_ts - nowSec) : "Idle"}
-          </span>
-        </div>
-        <QuotaBar
-          pct={bucket.pct}
-          size={isWeekly ? "primary" : "secondary"}
-          targetPct={pacingTargetPct(bucket.reset_ts, bucket.window, nowSec)}
-          urgent={Boolean(cellForecast?.urgent)}
-        />
-      </div>
-    );
-  }
 
   if (bucket.disabled) {
     // Same three-part rhythm as a live bucket (label row / bar / meta row) so the two

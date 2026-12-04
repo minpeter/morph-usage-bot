@@ -252,15 +252,6 @@ export function accountScore(acc: AccountUsage): number {
   return gw * 2 + cw * 2 + uw * 2 + s5;
 }
 
-export function bucketSortScore(
-  acc: AccountUsage,
-  groupKey: "gemini" | "claude" | "ultra",
-  win: "5h" | "weekly" | "daily"
-): number {
-  const b = findBucket(acc, groupKey, win);
-  if (!b || b.disabled) return -1;
-  return b.remaining;
-}
 
 export function earliestResetTs(acc: AccountUsage): number {
   let min = Number.POSITIVE_INFINITY;

@@ -397,6 +397,13 @@ class WebTest(unittest.TestCase):
         usage = json.loads(self.req("/api/usage")[2])
         self.assertEqual(usage["accounts"][0]["last_error"], "HTTP 502")
 
+        # Pending account (last_seen == 0) must not emit epoch-0 last_seen timestamp
+        bot.save_state(bot.STATE_FILE, {
+            "version": 2,
+            "accounts": {"organization": {"email": "organization", "last_seen": 0, "buckets": {}}},
+        })
+        self.assertNotIn("morph_account_last_seen_timestamp_seconds", self.req("/metrics")[2])
+
         with open(bot.ENV_FILE, "a") as f:
             f.write("WEB_BASIC_AUTH=admin:pw\n")
         self.assertEqual(self.req("/metrics")[0], 401)
