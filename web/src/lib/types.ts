@@ -65,20 +65,28 @@ export interface RateBucket {
   burst: RateBurst;
 }
 
+export interface RateWindow {
+  limit: number | null;
+  remaining: number | null;
+  reset_secs: number | null;
+}
+
+export interface AccountRateLimits {
+  requests: RateWindow;
+  tokens: RateWindow;
+}
+
 export interface ModelRateLimitSample {
   key: string;
   model: string;
   api_id: string;
   sampled_at: number;
-  status: "ok" | "partial" | "limited" | "capacity" | "error" | string;
+  status: "ok" | "partial" | "limited" | "daily_limit" | "capacity" | "error" | string;
   error: string | null;
   retry_after_secs: number | null;
   input: RateBucket;
   output: RateBucket;
-  account: {
-    requests: { limit: number | null; remaining: number | null; reset_secs: number | null };
-    tokens: { limit: number | null; remaining: number | null; reset_secs: number | null };
-  };
+  account: AccountRateLimits;
 }
 
 export interface AccountUsage {

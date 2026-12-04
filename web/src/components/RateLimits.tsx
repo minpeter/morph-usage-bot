@@ -1,14 +1,19 @@
-import type { ModelRateLimitSample, RateBucket } from "@/lib/types";
-import { usedTokens, utilizationPct } from "@/lib/morph";
+import type { AccountRateLimits, ModelRateLimitSample, RateBucket, RateWindow } from "@/lib/types";
+import {
+  burstPct,
+  burstRefillSecs,
+  compactCount,
+  depletedBurstLabel,
+  pickAccountRateLimits,
+  rateStatusLabel,
+  retryHint,
+  usedTokens,
+  utilizationPct,
+} from "@/lib/morph";
 import { cn } from "@/lib/utils";
 import { fmtDeltaCompact } from "@/lib/format";
 
-function compact(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  if (Math.abs(value) >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (Math.abs(value) >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return Math.round(value).toLocaleString();
-}
+const compact = compactCount;
 
 function Meter({ bucket, label }: { bucket: RateBucket; label: string }) {
   const used = usedTokens(bucket);
@@ -56,48 +61,109 @@ function Meter({ bucket, label }: { bucket: RateBucket; label: string }) {
 function BurstLine({ bucket, label, sample, nowSec }: { bucket: RateBucket; label: string; sample: ModelRateLimitSample; nowSec: number }) {
   const burst = bucket.burst;
   if (!burst.state && burst.limit === null && burst.remaining === null) return null;
-  const resetLeft = burst.reset_secs === null ? null : sample.sampled_at + burst.reset_secs - nowSec;
+  const pct = burstPct(burst);
+  const refillLeft = burstRefillSecs(burst, sample.sampled_at, nowSec);
+  const depleted = burst.remaining === 0;
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
+        <span>
+          {label} burst
+          {depleted && <span className="ml-1 font-medium text-amber-700 dark:text-amber-400">· empty</span>}
+        </span>
+        <span className="tnum">
+          <span
+            className={cn(
+              depleted && "font-medium text-amber-700 dark:text-amber-400",
+              !depleted && burst.state === "active" && "text-amber-700 dark:text-amber-400"
+            )}
+          >
+            {burst.state ?? "unknown"}
+          </span>
+          {" · "}
+          <span className={cn(depleted && "font-medium text-amber-700 dark:text-amber-400")}>{compact(burst.remaining)}</span>
+          {" / "}{compact(burst.limit)} left
+          {refillLeft !== null && refillLeft > 0 ? ` · full in ${fmtDeltaCompact(refillLeft)}` : ""}
+        </span>
+      </div>
+      {pct !== null && (
+        <div className="h-[3px] overflow-hidden rounded-full bg-muted" aria-hidden="true">
+          <div
+            className={cn("h-full rounded-full", depleted ? "bg-amber-600 dark:bg-amber-500" : "bg-foreground/35")}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AccountWindow({ window: win, label, sampledAt, nowSec }: { window: RateWindow; label: string; sampledAt: number; nowSec: number }) {
+  if (win.limit === null && win.remaining === null) return null;
+  const resetLeft = win.reset_secs === null ? null : Math.max(0, sampledAt + win.reset_secs - nowSec);
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
-      <span>{label} burst</span>
+      <span>{label}</span>
       <span className="tnum">
-        <span className={cn(burst.state === "active" && "text-amber-700 dark:text-amber-400")}>{burst.state ?? "unknown"}</span>
-        {" · "}{compact(burst.remaining)} / {compact(burst.limit)} left
-        {resetLeft !== null && resetLeft > 0 ? ` · full in ${fmtDeltaCompact(resetLeft)}` : ""}
+        <span className="font-medium text-foreground">{compact(win.remaining)}</span>
+        {" / "}{compact(win.limit)} left
+        {resetLeft !== null ? ` · window resets in ${resetLeft >= 60 ? fmtDeltaCompact(resetLeft) : `${resetLeft}s`}` : ""}
       </span>
+    </div>
+  );
+}
+
+/** Account-wide request/token ceilings. These are shared by every model, so they are rendered once. */
+function AccountLimits({ account, sampledAt, nowSec }: { account: AccountRateLimits; sampledAt: number; nowSec: number }) {
+  return (
+    <div className="space-y-1">
+      <AccountWindow window={account.requests} label="Account requests/min" sampledAt={sampledAt} nowSec={nowSec} />
+      <AccountWindow window={account.tokens} label="Account tokens/min" sampledAt={sampledAt} nowSec={nowSec} />
     </div>
   );
 }
 
 function ModelLimits({ sample, nowSec }: { sample: ModelRateLimitSample; nowSec: number }) {
   const age = Math.max(0, nowSec - sample.sampled_at);
-  const retryLeft = sample.retry_after_secs === null ? null : sample.sampled_at + sample.retry_after_secs - nowSec;
-  const statusLabel = sample.status === "capacity" ? "capacity limited" : sample.status === "limited" ? "rate limited" : sample.status;
+  const retry = retryHint(sample, nowSec);
+  const statusLabel = rateStatusLabel(sample);
   const statusColor = sample.status === "ok"
     ? "bg-emerald-600 dark:bg-emerald-500"
     : sample.status === "error"
       ? "bg-red-600 dark:bg-red-500"
       : "bg-amber-600 dark:bg-amber-500";
+  const emptyBurst = depletedBurstLabel(sample);
   return (
     <div className="space-y-3 border-t border-border/60 pt-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           <span className={cn("h-1.5 w-1.5 rounded-full", statusColor)} aria-hidden="true" />
           {sample.model}
+          <span className="font-normal text-muted-foreground/70">{sample.api_id}</span>
         </h3>
-        <span className="text-[10px] text-muted-foreground tnum" title={sample.api_id}>
+        <span className="text-[10px] text-muted-foreground tnum">
           {statusLabel}
-          {retryLeft !== null && retryLeft > 0 ? ` · retry in ${retryLeft}s` : ""}
           {" · "}{age < 60 ? `${age}s ago` : `${Math.round(age / 60)}m ago`}
         </span>
       </div>
       <Meter bucket={sample.input} label="Uncached input" />
       <Meter bucket={sample.output} label="Output" />
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         <BurstLine sample={sample} bucket={sample.input} label="Input" nowSec={nowSec} />
         <BurstLine sample={sample} bucket={sample.output} label="Output" nowSec={nowSec} />
       </div>
-      {sample.error && <p className="text-[10px] text-muted-foreground" title={sample.error}>{sample.error}</p>}
+      {emptyBurst && sample.status === "ok" && (
+        <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+          {emptyBurst} reserve empty — traffic now draws on the refilling per-minute bucket.
+        </p>
+      )}
+      {retry && <p className="text-[10px] text-muted-foreground tnum">{retry}</p>}
+      {sample.error && (
+        <p className="text-[10px] text-muted-foreground">
+          {sample.status === "capacity" ? "Model limits stay hidden while the upstream server refuses work. " : ""}
+          <span title={sample.error}>{sample.error}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -114,6 +180,7 @@ export function RateLimits({
     return (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99) || a.model.localeCompare(b.model);
   });
   const newest = Math.max(0, ...ordered.map((s) => s.sampled_at));
+  const accountSample = pickAccountRateLimits(ordered);
   return (
     <section className="space-y-3 border-y border-border py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -129,8 +196,17 @@ export function RateLimits({
       ) : (
         <p className="text-xs text-muted-foreground">No response-header samples yet. The probe records limits and remaining tokens without retaining generated content.</p>
       )}
+      {accountSample && (
+        <div className="space-y-1 border-t border-border/60 pt-3">
+          <AccountLimits account={accountSample.account} sampledAt={accountSample.sampledAt} nowSec={nowSec} />
+          <p className="text-[10px] text-muted-foreground">
+            Account ceilings are shared by every model, so they appear once here instead of inside each card.
+          </p>
+        </div>
+      )}
       <p className="text-[11px] leading-4 text-muted-foreground">
         Official response headers. Cached input is not metered here. Each model receives one max_tokens=1 probe per 30s; output remaining is reported before that response.
+        Per-minute limits describe what the model is allowed to spend, while the shared Ultra daily allowance below is the budget that actually runs out.
       </p>
     </section>
   );

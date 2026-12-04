@@ -81,7 +81,7 @@ HTTP_TIMEOUT = 20
 MORPH_USAGE_PATH = "/api/v1/account/usage"
 MORPH_PUBLIC_BASE = os.environ.get("MORPH_PUBLIC_BASE", "https://www.morphllm.com").rstrip("/")
 RATE_LIMIT_MODELS = (
-    {"key": "kimi", "api_id": "kimi-latest", "name": "Kimi K3.1", "metadata_id": "morph-kimik31"},
+    {"key": "kimi", "api_id": "kimi-latest", "name": "Kimi K3.1 Pro", "metadata_id": "morph-kimik31"},
     {"key": "deepseek", "api_id": "morph-dsv41flash-1017", "name": "DeepSeek V4.1 Flash", "metadata_id": "morph-dsv41flash-1017"},
 )
 
@@ -324,8 +324,11 @@ def parse_rate_headers(spec, status=200, headers=None, error=None):
         },
     }
     if error:
+        low = str(error).lower()
         metered_out = any(sample[field]["remaining"] == 0 for field in ("input", "output"))
-        if metered_out and "overload" not in str(error).lower() and "capacity" not in str(error).lower():
+        if status == 429 and ("ultra-daily-limit" in low or ("daily" in low and "limit" in low)):
+            sample["status"] = "daily_limit"
+        elif metered_out and "overload" not in low and "capacity" not in low:
             sample["status"] = "limited"
         else:
             sample["status"] = "capacity" if status == 429 else "error"
@@ -399,7 +402,7 @@ def fetch_rate_limit_sample(spec):
             message = error.get("message") or message
         except ValueError:
             pass
-        return parse_rate_headers(spec, status=status, headers=headers, error=redact(message)[:180])
+        return parse_rate_headers(spec, status=status, headers=headers, error=redact(message)[:240])
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         return parse_rate_headers(spec, error=redact(getattr(e, "reason", e)))
 

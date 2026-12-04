@@ -316,6 +316,38 @@ class BotTest(unittest.TestCase):
         self.assertIsNone(sample["output"]["remaining"])
         self.assertEqual(sample["account"]["requests"]["remaining"], 994)
 
+    def test_rate_probe_daily_limit_429_is_not_upstream_capacity(self):
+        standard = {k: v for k, v in ultra_headers().items() if k.startswith("x-ratelimit-")}
+        standard["Retry-After"] = "39977"
+        msg = (
+            "You've reached your Ultra daily usage limit. It resets at 00:00 UTC. "
+            "Turn on overage to keep going past it at API rates: "
+            "https://www.morphllm.com/dashboard/billing#ultra-daily-limit"
+        )
+        Handler.script = [(429, {"error": {"message": msg}}, standard)]
+        sample = bot.fetch_rate_limit_sample(bot.RATE_LIMIT_MODELS[0])
+        self.assertEqual(sample["status"], "daily_limit")
+        self.assertEqual(sample["retry_after_secs"], 39977)
+        self.assertTrue(sample["error"].endswith("#ultra-daily-limit"))
+        self.assertIsNone(sample["input"]["remaining"])
+        self.assertIsNone(sample["output"]["remaining"])
+        self.assertEqual(sample["account"]["requests"]["remaining"], 994)
+
+    def test_probe_labels_match_official_usage_model_names(self):
+        """The live card must not rename a model the usage API already names."""
+        official = {m["model"] for day in SAMPLE["days"] for m in day["models"]}
+        official |= {m["model"] for m in SAMPLE["models"]}
+        self.assertTrue(official)
+        for spec in bot.RATE_LIMIT_MODELS:
+            self.assertIn(spec["name"], official, spec["name"])
+            self.assertEqual(spec["name"], bot.parse_rate_headers(spec, headers=ultra_headers())["model"])
+
+    def test_probe_specs_stay_unique_and_routable(self):
+        keys = [spec["key"] for spec in bot.RATE_LIMIT_MODELS]
+        api_ids = [spec["api_id"] for spec in bot.RATE_LIMIT_MODELS]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(len(api_ids), len(set(api_ids)))
+
     def test_probe_persists_only_live_samples_and_preserves_usage(self):
         t = utc(2026, 12, 2, 0, 0)
         self.poll(SAMPLE, t)

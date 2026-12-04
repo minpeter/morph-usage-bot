@@ -50,6 +50,7 @@ import {
   type TzConfig,
   windowLabelEn,
 } from "@/lib/format";
+import { formatMoney } from "@/lib/morph";
 import type { AccountUsage, Bucket, UsagePayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -456,6 +457,10 @@ export default function App() {
   const morph = pool.bestAccount?.morph ?? accounts.find((a) => a.morph)?.morph ?? null;
   const today = morph?.days.find((d) => d.date === morph.ultraDailyAllowance?.date) ?? morph?.days.at(-1) ?? null;
   const cacheHitPct = today && today.inputTokens > 0 ? (today.cachedInputTokens / today.inputTokens) * 100 : null;
+  const dailyLimit = morph?.ultraDailyAllowance?.limit ?? null;
+  const dailySpent = morph?.ultraDailyAllowance?.spent ?? null;
+  const dailyLeft =
+    dailyLimit !== null && dailySpent !== null ? Math.max(0, dailyLimit - dailySpent) : null;
 
   const handleCopyEmail = async (e: React.MouseEvent, email: string) => {
     e.stopPropagation();
@@ -666,6 +671,18 @@ export default function App() {
                     {cacheHitPct === null ? "—" : `${cacheHitPct.toFixed(1)}%`}
                   </span>
                   <span className="text-xs text-muted-foreground">of input tokens</span>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs text-muted-foreground">Daily budget</div>
+                <div className="mt-1 flex items-baseline gap-1 tnum">
+                  <span className="text-xl font-semibold tracking-[-0.02em] text-foreground">
+                    {dailyLeft === null ? "—" : formatMoney(dailyLeft, morph?.currency)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {dailyLeft === null ? "reserved" : `left of ${formatMoney(dailyLimit ?? 0, morph?.currency)}`}
+                  </span>
                 </div>
               </div>
 
@@ -903,41 +920,44 @@ export default function App() {
                 const soonest = recoveryList[0];
 
                 return (
-                  <div
+                  <article
                     key={acc.email}
-                    className="group relative -mx-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-3.5 transition-colors hover:bg-accent/35"
+                    className="group -mx-2 rounded-lg px-2 py-3.5 transition-colors hover:bg-accent/35"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEmail(acc.email)}
-                        className="truncate text-[15px] font-medium tracking-tight text-muted-foreground transition-colors group-hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring after:absolute after:inset-0 cursor-pointer"
-                      >
-                        {hideDomain ? shortEmail(acc.email) : acc.email}
-                      </button>
-                      <StatusDot status={acc.status} />
-                    </div>
+                    <div className="relative flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEmail(acc.email)}
+                          className="truncate text-[15px] font-medium tracking-tight text-muted-foreground transition-colors group-hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring after:absolute after:inset-0 cursor-pointer"
+                        >
+                          {hideDomain ? shortEmail(acc.email) : acc.email}
+                        </button>
+                        <StatusDot status={acc.status} />
+                      </div>
 
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground tnum">
-                      {soonest ? (
-                        <span>
-                          Recovers{" "}
-                          <span className="font-medium text-foreground">
-                            {formatResetClock(soonest.ts, nowSec, tz)}
-                          </span>{" "}
-                          <span className="text-muted-foreground">
-                            · {soonest.group} · {fmtDelta(soonest.ts - nowSec)}
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground tnum">
+                        {soonest ? (
+                          <span>
+                            Recovers{" "}
+                            <span className="font-medium text-foreground">
+                              {formatResetClock(soonest.ts, nowSec, tz)}
+                            </span>{" "}
+                            <span className="text-muted-foreground">
+                              · {soonest.group} · {fmtDelta(soonest.ts - nowSec)}
+                            </span>
                           </span>
-                        </span>
-                      ) : (
-                        <span>No reset scheduled</span>
-                      )}
-                      <ChevronRight
-                        className="h-3.5 w-3.5 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground"
-                        aria-hidden="true"
-                      />
+                        ) : (
+                          <span>No reset scheduled</span>
+                        )}
+                        <ChevronRight
+                          className="h-3.5 w-3.5 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </div>
                     </div>
-                  </div>
+                    {acc.morph && <MorphBreakdown usage={acc.morph} />}
+                  </article>
                 );
               })}
             </div>
