@@ -2,7 +2,7 @@
 
 All notable changes to `morph-usage-bot` are documented in this file.
 
-## [Unreleased]
+## [1.1.3] - 2026-12-04
 
 ### Fixed
 - Omit `morph_account_last_seen_timestamp_seconds` for accounts with `last_seen == 0` (pending) so staleness alerts do not report a 1970 epoch age.
