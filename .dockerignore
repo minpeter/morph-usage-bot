@@ -1,0 +1,10 @@
+.git
+.github
+__pycache__
+*.pyc
+docs
+tests
+web/node_modules
+web/dist
+*.env
+config.env

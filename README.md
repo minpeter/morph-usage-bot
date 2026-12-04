@@ -1,6 +1,7 @@
 # morph-usage-bot
 
 [![CI](https://github.com/minpeter/morph-usage-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/minpeter/morph-usage-bot/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/minpeter/morph-usage-bot)](https://github.com/minpeter/morph-usage-bot/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)
 ![No runtime dependencies](https://img.shields.io/badge/runtime_dependencies-0-brightgreen.svg)
