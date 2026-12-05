@@ -251,7 +251,7 @@ export function Timeline({
                         dryTs
                           ? "text-amber-700 dark:text-amber-400"
                           : pct > 0
-                            ? "text-emerald-700 dark:text-emerald-400/90"
+                            ? "text-emerald-700 dark:text-emerald-400"
                             : "text-muted-foreground"
                       )}
                     >

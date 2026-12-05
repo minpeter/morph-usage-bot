@@ -140,7 +140,7 @@ function ModelLimits({ sample, nowSec }: { sample: ModelRateLimitSample; nowSec:
         <h3 className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           <span className={cn("h-1.5 w-1.5 rounded-full", statusColor)} aria-hidden="true" />
           {sample.model}
-          <span className="font-normal text-muted-foreground/70">{sample.api_id}</span>
+          <span className="font-normal text-muted-foreground">{sample.api_id}</span>
         </h3>
         <span className="text-[10px] text-muted-foreground tnum">
           {statusLabel}

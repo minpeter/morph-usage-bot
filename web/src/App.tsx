@@ -454,7 +454,7 @@ export default function App() {
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-[940px] px-5 py-4 sm:px-8 space-y-5">
         {/* Whisper-Quiet Single-Line Header — zero bordered button boxes */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-3.5">
+        <header className="dashboard-header flex flex-wrap items-center justify-between gap-4 border-b border-border pb-3.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <MorphLogo className="h-[18px] w-[18px] shrink-0 text-foreground" />
             <h1 className="text-sm font-semibold tracking-tight text-foreground">Morph Ultra</h1>
@@ -479,7 +479,7 @@ export default function App() {
                 </span>
                 {nextPollText && (
                   <>
-                    <span aria-hidden="true" className="text-border">
+                    <span aria-hidden="true" className="text-muted-foreground">
                       ·
                     </span>
                     <span className="shrink-0">{nextPollText}</span>

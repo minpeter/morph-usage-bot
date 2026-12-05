@@ -2,6 +2,13 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
+  --color-amber-700: #92400e;
+  --color-amber-400: #fbbf24;
+  --color-emerald-700: #047857;
+  --color-emerald-400: #34d399;
+  --color-red-600: #b91c1c;
+  --color-red-700: #991b1b;
+  --color-red-400: #f87171;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -68,7 +75,7 @@
   --secondary: rgba(255, 255, 255, 0.08);
   --secondary-foreground: #f4f4f5;
   --muted: rgba(255, 255, 255, 0.04);
-  --muted-foreground: #8e8e98;
+  --muted-foreground: #a1a1aa;
   --accent: rgba(255, 255, 255, 0.06);
   --accent-foreground: #f4f4f5;
   --destructive: #ef4444;
@@ -90,4 +97,23 @@
 
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+@media (width < 40rem) {
+  .dashboard-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+  }
+  .dashboard-header > :first-child {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+  .dashboard-header > :first-child > p { grid-column: 1 / -1; }
+  .text-\[10px\], .text-\[11px\] { font-size: 0.75rem; }
+  :where(button, a[href], input, select, [role="button"]) {
+    min-height: 44px;
+    min-width: 36px;
+  }
 }

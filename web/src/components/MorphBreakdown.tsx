@@ -20,7 +20,7 @@ function UsageTable({
   emptyLabel: string;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
       <table className="w-full min-w-[680px] border-collapse text-left text-xs">
         <thead>
           <tr className="border-b border-border/60 text-[11px] text-muted-foreground">
@@ -124,7 +124,7 @@ export function MorphBreakdown({ usage }: { usage: MorphUsage }) {
           <h3 className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
             Daily history <span className="normal-case tracking-normal">· {recentDays.length} days (UTC)</span>
           </h3>
-          <div className="overflow-x-auto">
+          <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
             <table className="w-full min-w-[680px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-border/60 text-[11px] text-muted-foreground">
