@@ -42,7 +42,7 @@ import {
   type TzConfig,
   windowLabelEn,
 } from "@/lib/format";
-import { formatMoney } from "@/lib/morph";
+import { formatMoney, rateStatusLabel, retryHint } from "@/lib/morph";
 import type { Bucket, UsagePayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -402,7 +402,6 @@ export default function App() {
   // The header answers "is this current?" — so it pairs data age with when the next
   // automatic poll lands, and hides the timezone here (moved to the schedule header,
   // where the clock times that actually depend on it are rendered).
-  const pctLeft = dailyLeft !== null && dailyLimit !== null && dailyLimit > 0 ? dailyLeft / dailyLimit * 100 : null;
   const nextPollTs = data?.next_poll_ts ?? null;
   const pollIntervalMin = data?.poll_interval_min ?? 30;
   const nextPollIn = nextPollTs ? nextPollTs - nowSec : null;
@@ -521,25 +520,17 @@ export default function App() {
       </header>
 
       <main className="instrument">
-        <div className="title-band">
-          <div>
-            <h1>Daily allowance</h1>
-          </div>
-          {newestSeen > 0 && <p className="timestamp">Updated <time dateTime={new Date(newestSeen * 1000).toISOString()}>
-            {new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", month: "short", day: "2-digit",
-              hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(newestSeen * 1000))} KST
-          </time></p>}
-        </div>
-
         {data && <section className="deck" aria-label="Allowance and rate limits">
           <div className="allowance-summary">
-            <h2>{dailyLeft === null ? "Allowance not reported" : formatMoney(dailyLeft, morph?.currency) + " remaining"}</h2>
-            <p>{dailyLimit !== null && <>of {formatMoney(dailyLimit, morph?.currency)} daily{pctLeft !== null && ` · ${Math.round(pctLeft)}%`} · </>}
+            <h1>{dailyLeft === null ? "Allowance not reported" : <>{formatMoney(dailyLeft, morph?.currency)} <span>remaining</span></>}</h1>
+            <p>{dailyLimit !== null && dailySpent !== null && <>{formatMoney(dailySpent, morph?.currency)} spent of {formatMoney(dailyLimit, morph?.currency)} daily · </>}
               {allowanceAccount && <button onClick={() => setSelectedEmail(allowanceAccount.email)}>{shortEmail(allowanceAccount.email)}</button>}</p>
             <p>{resetTs && Number.isFinite(resetTs) ? resetTs > nowSec ? "Resets " + formatResetClock(resetTs, nowSec, tz) + " · " + fmtDeltaCompact(resetTs - nowSec) : "Awaiting allowance refresh" : "Reset time unavailable"}</p>
+            {Object.values(allowanceAccount?.rate_limits ?? {}).filter(sample => sample.status !== "ok").map(sample =>
+              <p className="limit-notice" key={sample.key}><strong>{sample.model}</strong> · {rateStatusLabel(sample)}{retryHint(sample, nowSec) && " · " + retryHint(sample, nowSec)}</p>)}
           </div>
-          <RateLimits samples={allowanceAccount?.rate_limits}
-            nowSec={nowSec} resetTs={resetTs} tz={tz} />
+          <details className="limit-details"><summary>Model status and token limits</summary><RateLimits samples={allowanceAccount?.rate_limits}
+            nowSec={nowSec} resetTs={resetTs} tz={tz} /></details>
         </section>}
 
         <section className="accounts-deck">
