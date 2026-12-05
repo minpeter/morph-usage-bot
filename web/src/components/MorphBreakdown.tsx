@@ -36,6 +36,23 @@ function UsageTable({
   emptyLabel: string;
 }) {
   return (
+    <>
+    <div className="mobile-usage">
+      <div className="mobile-usage-heading"><span>Model</span><span>Requests</span></div>
+      {models.length === 0 && <p>{emptyLabel}</p>}
+      {models.map(model => <details key={modelRowKey(model)}>
+        <summary><span>{model.model}</span><strong>{model.requests.toLocaleString()}</strong></summary>
+        <dl>
+          <dt>Spend</dt><dd>{model.includedInPlan ? "Included in Ultra" : formatMoney(model.spend, currency)}</dd>
+          <dt>Uncached input</dt><dd>{tokens(totalUncachedTokens(model))}</dd>
+          <dt>Cached input</dt><dd>{tokens(model.cachedInputTokens)}</dd>
+          <dt>Output</dt><dd>{tokens(model.outputTokens)}</dd>
+          <dt>Cache share</dt><dd><CacheShare counts={model} /></dd>
+          {days.length > 0 && <><dt>Request trend</dt><dd><RequestTrace label="Daily requests" values={days.map(d => d.models.find(m => modelRowKey(m) === modelRowKey(model))?.requests ?? 0)} /></dd></>}
+        </dl>
+      </details>)}
+      {total && models.length > 0 && <div className="mobile-usage-total"><strong>Total</strong><strong>{total.requests.toLocaleString()}</strong></div>}
+    </div>
     <div className="table-scroll" role="region" tabIndex={0} aria-label="Scrollable usage table">
       <table className="w-full min-w-[680px] border-collapse text-left text-xs">
         <thead>
@@ -93,6 +110,7 @@ function UsageTable({
         )}
       </table>
     </div>
+    </>
   );
 }
 
