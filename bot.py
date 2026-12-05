@@ -957,6 +957,97 @@ def send_notifications(notifiers, text):
     return all_ok
 
 
+# ---------------------------------------------------------------- avatar
+AVATAR_DIR = (os.environ.get("MORPH_AVATAR_DIR")
+              or os.path.join(os.path.dirname(os.path.abspath(__file__)), "avatars"))
+AVATAR_MIN_SECS = 30 * 60  # at most one profile-photo upload per 30 minutes
+AVATAR_RETRY_SECS = 10 * 60  # back off after a failed upload
+
+
+def avatar_bucket(fraction):
+    """Round a 0..1 fraction down to a 5% step (0..100); None if unusable."""
+    try:
+        f = float(fraction)
+    except (TypeError, ValueError):
+        return None
+    if f != f:
+        return None
+    f = min(1.0, max(0.0, f))
+    return int(f * 100 + 1e-6) // 5 * 5
+
+
+def avatar_fraction(entries):
+    """Remaining quota of the best account: per group the tightest enabled window, per account its best group."""
+    best = None
+    for e in entries:
+        for g in e["groups"]:
+            rems = [b["remaining"] for b in g["buckets"] if not b.get("disabled")]
+            if rems:
+                best = max(best if best is not None else 0.0, min(rems))
+    return best
+
+
+def set_profile_photo(token, path):
+    """setMyProfilePhoto with a fresh multipart JPG upload (profile photos cannot be reused)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    boundary = "usagebot%x" % int(time.time() * 1e6)
+    photo = json.dumps({"type": "static", "photo": "attach://avatar"})
+    body = b"".join([
+        ("--%s\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\n%s\r\n" % (boundary, photo)).encode(),
+        ("--%s\r\nContent-Disposition: form-data; name=\"avatar\"; filename=\"%s\"\r\n"
+         "Content-Type: image/jpeg\r\n\r\n" % (boundary, os.path.basename(path))).encode(),
+        data, ("\r\n--%s--\r\n" % boundary).encode(),
+    ])
+    req = urllib.request.Request("%s/bot%s/setMyProfilePhoto" % (API_BASE, token), body, {
+        "Content-Type": "multipart/form-data; boundary=" + boundary, "User-Agent": "morph-usage-bot/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
+            resp = json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            resp = json.loads(e.read().decode() or "{}")
+        except ValueError:
+            resp = {}
+        finally:
+            e.close()
+        raise RuntimeError("HTTP %d: %s" % (e.code, resp.get("description") or e.reason))
+    if not resp.get("ok"):
+        raise RuntimeError("telegram replied not ok: %s" % resp.get("description"))
+    return True
+
+
+def maybe_update_avatar(notifiers, state, fraction, now):
+    """Upload the ring avatar for a new 5% bucket. Never raises: a poll must not fail over cosmetics."""
+    av = None
+    try:
+        bucket = avatar_bucket(fraction)
+        tg = next((n for n in notifiers if n.get("type") == "telegram"), None)
+        if bucket is None or tg is None:
+            return False
+        av = state.setdefault("avatar", {})
+        ts = int(now.timestamp())
+        if bucket == av.get("last_bucket"):
+            return False
+        if ts - int(av.get("last_upload_ts") or 0) < AVATAR_MIN_SECS:
+            return False
+        if ts - int(av.get("last_error_ts") or 0) < AVATAR_RETRY_SECS:
+            return False
+        set_profile_photo(tg["token"], os.path.join(AVATAR_DIR, "ring-%03d.jpg" % bucket))
+        av.update(last_bucket=bucket, last_upload_ts=ts)
+        av.pop("last_error", None)
+        av.pop("last_error_ts", None)
+        log("avatar updated to %d%%" % bucket)
+        return True
+    except Exception as e:  # noqa: BLE001 - avatar is best-effort
+        msg = redact(str(e))[:200]
+        log("avatar update failed: %s" % msg)
+        if isinstance(av, dict):
+            av["last_error"] = msg
+            av["last_error_ts"] = int(now.timestamp())
+        return False
+
+
 # ----------------------------------------------------------------- state
 def load_state(path):
     try:
@@ -1225,6 +1316,8 @@ def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
                     save_state(STATE_FILE, state)
                 return 2
 
+            avatar_frac = avatar_fraction(parsed_ok)
+
             # Combined report if daily/force, otherwise include only accounts with active events
             if force or daily_due:
                 to_post = parsed_ok
@@ -1240,6 +1333,7 @@ def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
                         e["acc_state"].pop("last_error_alert", None)
                         e["acc_state"].pop("last_error", None)
                         e["acc_state"].pop("last_error_at", None)
+                    maybe_update_avatar(notifiers, state, avatar_frac, now)
                     save_state(STATE_FILE, state)
                 return 2 if any_error else 0
 
@@ -1270,6 +1364,7 @@ def poll_accounts(notifiers, now, force=False, dry_run=False, fetcher=None):
                 local = tz_now(now)
                 if local.hour >= _runtime["daily_hour"]:
                     state["last_daily"] = local.strftime("%Y-%m-%d")
+            maybe_update_avatar(notifiers, state, avatar_frac, now)
             save_state(STATE_FILE, state)
             return 2 if any_error else 0
         finally:

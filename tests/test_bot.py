@@ -135,6 +135,23 @@ class BotTest(unittest.TestCase):
     def sent(self):
         return [body["text"] for path, body in Handler.requests if path.endswith("sendMessage")]
 
+    def test_poll_updates_avatar_from_daily_allowance(self):
+        uploads = []
+        orig = bot.set_profile_photo
+        self.addCleanup(setattr, bot, "set_profile_photo", orig)
+        bot.set_profile_photo = lambda token, path: uploads.append(os.path.basename(path)) or True
+        data = copy.deepcopy(SAMPLE)
+        data["ultraDailyAllowance"].update({"limit": 100, "spent": 43.3})
+        t = dt.datetime(2026, 12, 3, 1, 0, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.poll(data, t), 0)
+        self.assertEqual(uploads, ["ring-055.jpg"])
+        data["ultraDailyAllowance"]["spent"] = 85
+        self.assertEqual(self.poll(data, t + dt.timedelta(minutes=10)), 0)  # 30-min gate
+        self.assertEqual(uploads, ["ring-055.jpg"])
+        self.assertEqual(self.poll(data, t + dt.timedelta(minutes=31)), 0)
+        self.assertEqual(uploads, ["ring-055.jpg", "ring-015.jpg"])
+        self.assertEqual(bot.load_state(bot.STATE_FILE)["avatar"]["last_bucket"], 15)
+
     def test_parse_morph_daily_allowance(self):
         groups = bot.parse_report(SAMPLE)
         self.assertEqual(len(groups), 1)
