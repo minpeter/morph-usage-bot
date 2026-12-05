@@ -311,7 +311,7 @@
 .official-mark { display: block; width: 32px; height: 32px; object-fit: contain; flex: none; }
 .shell, .top-inner, .deck-main, .instrument { max-width: 1140px; margin-inline: auto; }
 .title-band { padding-block: 26px 18px; }
-.enclosure, .deck { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.deck { grid-template-columns: minmax(0, 1fr); row-gap: clamp(28px, 3vw, 40px); }
 .gauge-plate, .plate, .distribution { padding: 18px 0; }
 .gauge-layout, .gauge-interior, .gauge-readout { grid-template-columns: minmax(80px, 160px) minmax(0, 1fr); }
 .model-row, .channel, .account-strip { padding-block: 10px; }
@@ -339,7 +339,7 @@
 .usage-period h3 { font: 600 18px var(--font-sans); letter-spacing: -.025em; }
 .usage-period button { padding: 5px 8px; color: var(--muted-foreground); font-size: 14px; }
 .usage-period button[aria-pressed="true"] { color: var(--foreground); box-shadow: inset 0 -2px currentColor; }
-.period-date { color: var(--muted-foreground); font-size: 12px; }
+.period-date { margin-top: 4px; color: var(--muted-foreground); font-size: 12px; }
 
 .mobile-usage { display: none; }
 @media (max-width: 680px) {
