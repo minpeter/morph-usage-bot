@@ -529,8 +529,7 @@ export default function App() {
       <main className="instrument">
         <div className="title-band">
           <div>
-            <div className="eyebrow">Daily usage</div>
-            <h1>Morph Ultra <span>/ Allowance deck</span></h1>
+            <h1>Daily allowance</h1>
           </div>
           {newestSeen > 0 && <p className="timestamp">Updated <time dateTime={new Date(newestSeen * 1000).toISOString()}>
             {new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", month: "short", day: "2-digit",

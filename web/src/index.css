@@ -315,3 +315,10 @@
 .gauge-plate, .plate, .distribution { padding: 18px 0; }
 .gauge-layout, .gauge-interior, .gauge-readout { grid-template-columns: minmax(80px, 160px) minmax(0, 1fr); }
 .model-row, .channel, .account-strip { padding-block: 10px; }
+
+:root { --meter-track: #dce2dc; }
+.dark { --meter-track: #405049; }
+
+.dashboard-header { padding-inline: calc(max(0px, (100% - 1140px) / 2) + 4.5vw); }
+@media (max-width: 640px) { .dashboard-header { padding-inline: 14px; } }
+.led-bar { height: 4px; }

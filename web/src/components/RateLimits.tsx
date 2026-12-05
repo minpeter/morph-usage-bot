@@ -5,14 +5,14 @@ import { fmtDeltaCompact, formatResetClock, type TzConfig } from "@/lib/format";
 import { Fasteners } from "./AllowanceDial";
 
 function LedBar({ pct, label, reserve = false }: { pct: number | null; label: string; reserve?: boolean }) {
-  const lit = Math.round(Math.min(100, Math.max(0, pct ?? 0)) * 32 / 100);
+  const fillPercent = Math.max(0, Math.min(100, pct ?? 0));
   const color = pct !== null && pct <= 10 ? "var(--danger)" : reserve || (pct !== null && pct < 30) ? "var(--amber)" : "var(--signal)";
   return (
     <svg className="led-bar" viewBox="0 0 224 10" preserveAspectRatio="none" role="img"
       aria-label={`${label}: ${pct === null ? "unavailable" : pct.toFixed(1) + "% remaining"}`}>
-      {Array.from({ length: 32 }, (_, i) => <rect key={i} x={i * 7} width="5.2" height="10" rx=".6"
-        fill={i < lit ? color : "var(--empty-led)"} />)}
-    </svg>
+      <rect width="100%" height="100%" fill="var(--meter-track)" />
+        <rect width={fillPercent + "%"} height="100%" fill={color} />
+      </svg>
   );
 }
 
