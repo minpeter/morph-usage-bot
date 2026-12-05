@@ -1,3 +1,4 @@
+import { MorphLogo } from "@/components/MorphLogo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseAsString, parseAsStringLiteral, useQueryState, useQueryStates } from "nuqs";
@@ -448,7 +449,7 @@ export default function App() {
 
       <header className="dashboard-header">
         <div className="brand-group">
-          <img className="official-mark" src="/morph-official.png" width="32" height="32" alt="" />
+          <MorphLogo className="official-mark" />
           <strong className="brand-name">Morph Ultra</strong>
           {data && (
             <p
