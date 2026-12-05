@@ -45,7 +45,7 @@ export function Sparkline({
   const line = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c[0]},${c[1]}`).join(" ");
   const area = `${line} L${coords[coords.length - 1][0]},${height - pad} L${coords[0][0]},${height - pad} Z`;
   // Empty is a resting state, so the history line goes neutral instead of alarm red.
-  const stroke = pct >= 20 ? "var(--foreground)" : pct > 0 ? "#f59e0b" : "var(--muted-foreground)";
+  const stroke = pct >= 20 ? "var(--signal)" : pct > 0 ? "#f59e0b" : "var(--muted-foreground)";
 
   return (
     <svg

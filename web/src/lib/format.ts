@@ -421,7 +421,7 @@ export function computePoolStats(accounts: AccountUsage[]) {
 }
 
 export function barTone(pct: number): string {
-  if (pct >= 20) return "bg-zinc-900 dark:bg-zinc-200";
+  if (pct >= 20) return "bg-[var(--signal)]";
   if (pct > 0) return "bg-amber-600 dark:bg-amber-500";
   // Empty is a normal resting state, not an alarm — red is reserved for fetch/auth errors.
   return "bg-zinc-400 dark:bg-zinc-600";

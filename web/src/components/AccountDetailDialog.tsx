@@ -132,7 +132,7 @@ export function AccountDetailDialog({
                                     </span>
                                   )}
                                 </div>
-                                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground tnum">
+                                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tnum">
                                   {b.disabled ? (
                                     <>
                                       <Lock className="h-2.5 w-2.5" aria-hidden="true" />
@@ -159,7 +159,7 @@ export function AccountDetailDialog({
                               )}
 
                               {!b.disabled && (forecast || b.rate) && (
-                                <div className="flex items-baseline justify-between gap-2 text-[11px] tnum">
+                                <div className="flex items-baseline justify-between gap-2 text-xs tnum">
                                   <span
                                     className={
                                       urgent
@@ -186,7 +186,7 @@ export function AccountDetailDialog({
                               {!b.disabled && stats.count >= 2 && (
                                 stats.hasTrend ? (
                                   <div className="border-t border-border/60 pt-1.5">
-                                    <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground tnum">
+                                    <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground tnum">
                                       <span>
                                         Range{" "}
                                         <span className="font-mono">
@@ -202,7 +202,7 @@ export function AccountDetailDialog({
                                     <Sparkline points={b.history} pct={b.pct} width={440} height={22} fluid />
                                   </div>
                                 ) : (
-                                  <div className="flex items-center justify-between text-[11px] text-muted-foreground tnum">
+                                  <div className="flex items-center justify-between text-xs text-muted-foreground tnum">
                                     <span>Steady at {b.pct}%</span>
                                     <span className="font-mono">
                                       {stats.spanLabel ? `${stats.spanLabel} · ` : ""}

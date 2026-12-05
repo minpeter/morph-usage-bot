@@ -16,7 +16,7 @@ import { ModelGlyph, modelKind } from "@/components/ModelGlyph";
 import type { AccountUsage, UpcomingReset } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const PLOT_H = 60;
+const PLOT_H = 82;
 
 /**
  * One timeline for the whole week, one row per account.
@@ -77,21 +77,21 @@ export function Timeline({
   const poolDry = useMemo(() => poolDryTs(accounts, nowSec), [accounts, nowSec]);
 
   return (
-    <section className="space-y-3">
+    <section className="forecast space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-baseline gap-2.5">
-          <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            {isDaily ? "Today" : "This week"}
+          <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+            {isDaily ? "24h forecast" : "7-day forecast"}
           </h2>
           <span className="text-xs text-muted-foreground tnum">{rangeLabel}</span>
           <span
-            className="text-[11px] text-muted-foreground tnum"
+            className="text-xs text-muted-foreground tnum"
             title={`All clock times are shown in ${tz.iana ?? tzShortLabel(tz)}`}
           >
             · {tzShortLabel(tz)}
           </span>
         </div>
-        <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-4 text-xs text-muted-foreground">
           {isDaily ? (
             <span>Resets at 00:00 UTC</span>
           ) : (
@@ -119,7 +119,7 @@ export function Timeline({
       <div className="border-t border-border">
         {shortTerm.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border py-2.5 text-xs">
-            <span className="w-[132px] shrink-0 text-[11px] text-muted-foreground">
+            <span className="w-[132px] shrink-0 text-xs text-muted-foreground">
               5h windows{sharedShortAccount ? ` · ${shortEmail(sharedShortAccount)}` : ""}
             </span>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -149,7 +149,7 @@ export function Timeline({
                       </span>
                       <span
                         className={cn(
-                          "text-[11px] tnum",
+                          "text-xs tnum",
                           imminent
                             ? "font-medium text-amber-700 dark:text-amber-400"
                             : "text-muted-foreground"
@@ -196,7 +196,7 @@ export function Timeline({
             <div />
           </div>
 
-          <div className="relative hidden h-4 border-b border-border/60 text-[11px] text-muted-foreground tnum md:mx-[152px] md:block">
+          <div className="relative hidden h-4 border-b border-border/60 text-xs text-muted-foreground tnum md:mx-[152px] md:block">
             {bands.map((band) => (
               <span
                 key={band.key}
@@ -243,11 +243,11 @@ export function Timeline({
                       <span className="truncate text-[13px] font-medium tracking-tight text-foreground">
                         {shortEmail(acc.email)}
                       </span>
-                      <span className="text-[11px] text-muted-foreground tnum">{pct}%</span>
+                      <span className="text-xs text-muted-foreground tnum">{pct}%</span>
                     </div>
                     <div
                       className={cn(
-                        "mt-0.5 truncate text-[11px] tnum",
+                        "mt-0.5 truncate text-xs tnum",
                         dryTs
                           ? "text-amber-700 dark:text-amber-400"
                           : pct > 0
@@ -269,25 +269,24 @@ export function Timeline({
 
                   {/* Burn-down line and refills on one shared axis */}
                   <div className="relative">
-                    <div className="relative hidden md:block" style={{ height: PLOT_H }}>
+                    <div className="scope-glass relative" style={{ height: PLOT_H }}>
                       <svg
                         viewBox={`0 0 100 ${PLOT_H}`}
                         preserveAspectRatio="none"
                         className="absolute inset-0 h-full w-full"
                         aria-hidden="true"
                       >
-                        {points.length > 1 && (
+                        {points.length > 1 && <>
+                          <path d={`${path} L100,${PLOT_H} L0,${PLOT_H} Z`} fill="var(--signal)" fillOpacity=".09" />
                           <path
                             d={path}
                             fill="none"
                             strokeWidth={1.25}
                             vectorEffect="non-scaling-stroke"
                             strokeLinejoin="round"
-                            className={cn(
-                              pct > 0 ? "stroke-foreground/55" : "stroke-foreground/25"
-                            )}
+                            stroke={pct > 0 ? "var(--signal)" : "var(--muted-foreground)"}
                           />
-                        )}
+                        </>}
                       </svg>
 
                       {events.map((ev, evIdx) => {
@@ -328,8 +327,12 @@ export function Timeline({
                       })}
                     </div>
 
-                    {/* Narrow screens: no plot, so keep the refills as inline chips */}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] md:hidden">
+                    <div className="scope-axis" aria-hidden="true">
+                      {(isDaily ? ["Now", "+6h", "+12h", "+18h", "+24h"] : ["Now", "+1d", "+2d", "+3d", "+4d", "+5d", "+6d", "+7d"])
+                        .map(label => <span key={label}>{label}</span>)}
+                    </div>
+                    {/* Repeat reset times below the trace on narrow screens */}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs md:hidden">
                       {events.length === 0 && <span className="text-muted-foreground">no refill scheduled</span>}
                       {events.map((ev) => (
                         <span key={`${ev.group}-${ev.window}`} className="inline-flex items-center gap-1 tnum">
@@ -348,7 +351,7 @@ export function Timeline({
                   </div>
 
                   {/* Exact clock times — the only place a reader needs precision */}
-                  <div className="hidden space-y-1 text-[11px] tnum md:block">
+                  <div className="hidden space-y-1 text-xs tnum md:block">
                     {events.length === 0 && <span className="text-muted-foreground">no refill</span>}
                     {events.map((ev) => (
                       <div key={`${ev.group}-${ev.window}`} className="flex items-baseline justify-end gap-1.5">
@@ -372,7 +375,7 @@ export function Timeline({
           </div>
         </div>
 
-        <div className="mt-2 text-[11px] text-muted-foreground">
+        <div className="mt-2 text-xs text-muted-foreground">
           {poolDry
             ? `Everything is empty from ${formatResetClock(poolDry, nowSec, tz)} (${fmtDelta(poolDry - nowSec)}) — lines follow the current burn rate, refills assume the recorded reset times.`
             : "Lines follow the current burn rate; refills assume the recorded reset times."}
