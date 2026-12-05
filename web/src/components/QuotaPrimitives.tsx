@@ -1,20 +1,14 @@
+import { CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, TriangleAlert } from "lucide-react";
 import { barTone, STATUS_LABEL } from "@/lib/format";
 import type { AccountUsage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+const accountStatusIcons = {
+  ok: CircleCheck, low: TriangleAlert, exhausted: CircleMinus, pending: Clock3, error: CircleAlert,
+};
+
 export function StatusDot({ status }: { status: AccountUsage["status"] }) {
-  // Red is reserved for real failures (auth/fetch). "Exhausted" is a normal resting state,
-  // so it reads as a hollow neutral ring instead of a standing alarm.
-  const dot =
-    status === "ok"
-      ? "bg-emerald-600 dark:bg-emerald-500"
-      : status === "low"
-        ? "bg-amber-600 dark:bg-amber-500"
-        : status === "pending"
-          ? "bg-zinc-400 dark:bg-zinc-500"
-          : status === "error"
-            ? "bg-red-600 dark:bg-red-500"
-            : "border border-zinc-400 bg-transparent dark:border-zinc-600";
+  const Icon = accountStatusIcons[status] ?? CircleHelp;
   return (
     <span
       className={cn(
@@ -26,7 +20,7 @@ export function StatusDot({ status }: { status: AccountUsage["status"] }) {
             : "text-muted-foreground"
       )}
     >
-      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" />
       <span>{STATUS_LABEL[status]}</span>
     </span>
   );
