@@ -299,3 +299,19 @@
 @media (min-width: 900px) {
   .enclosure, .deck { grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr); }
 }
+
+/* Light hairline layout */
+:root:not(.dark) {
+  --background: #fafaf8; --bg: #fafaf8; --foreground: #202821; --text: #202821;
+  --card: #fafaf8; --panel: #fafaf8; --plate: #fafaf8; --header: #fafaf8;
+  --plate-ink: #202821; --plate-sub: #526052; --plate-rule: #cad0c7;
+  --border: #cad0c7; --line: #cad0c7; --rule: #cad0c7; --edge: #cad0c7;
+  --glass: #f1f4ef; --well: #f1f4ef; --raised: #f1f4ef; --key: #f1f4ef;
+}
+.official-mark { display: block; width: 32px; height: 32px; object-fit: contain; flex: none; }
+.shell, .top-inner, .deck-main, .instrument { max-width: 1140px; margin-inline: auto; }
+.title-band { padding-block: 26px 18px; }
+.enclosure, .deck { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.gauge-plate, .plate, .distribution { padding: 18px 0; }
+.gauge-layout, .gauge-interior, .gauge-readout { grid-template-columns: minmax(80px, 160px) minmax(0, 1fr); }
+.model-row, .channel, .account-strip { padding-block: 10px; }

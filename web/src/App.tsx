@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import { AccountDetailDialog } from "@/components/AccountDetailDialog";
-import { MorphLogo } from "@/components/MorphLogo";
 import { MorphBreakdown } from "@/components/MorphBreakdown";
 import { AllowanceDial, Fasteners } from "@/components/AllowanceDial";
 import { RateLimits } from "@/components/RateLimits";
@@ -60,7 +59,7 @@ async function fetchUsage(): Promise<UsagePayload> {
 function useTheme() {
   const [pref, setPref] = useState<ThemePref>(() => {
     const saved = localStorage.getItem("morph-theme");
-    return saved === "dark" || saved === "light" || saved === "system" ? saved : "dark";
+    return saved === "dark" || saved === "light" || saved === "system" ? saved : "light";
   });
   const [sysDark, setSysDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
 
@@ -456,7 +455,7 @@ export default function App() {
 
       <header className="dashboard-header">
         <div className="brand-group">
-          <MorphLogo className="brand-mark" />
+          <img className="official-mark" src="/morph-official.png" width="32" height="32" alt="" />
           <strong className="brand-name">Morph Ultra</strong>
           {data && (
             <p
