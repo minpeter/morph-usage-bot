@@ -270,3 +270,32 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Compact usage workspace */
+.dark {
+  --background: #192321;
+  --foreground: #f4f6ef;
+  --card: #202c29;
+  --border: #41504a;
+  --header: #192321;
+  --plate: #202c29;
+  --plate-ink: #f4f6ef;
+  --plate-sub: #bdc9bf;
+  --plate-rule: #41504a;
+}
+.usage-reading { display: grid; gap: 6px; min-width: 0; }
+.usage-reading strong { font: 600 clamp(26px, 3vw, 44px)/1 system-ui, sans-serif; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+.usage-reading meter { width: 100%; max-width: 10rem; height: 10px; accent-color: #90cba4; }
+.fasteners { display: none; }
+.enclosure, .deck { padding: 0; gap: 1rem; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.gauge-plate, .plate, .distribution, .register, .scope-panel {
+  background: var(--card); color: var(--foreground); border: 0; border-block-start: 1px solid var(--border);
+  border-radius: 0; box-shadow: none; min-height: 0;
+}
+.gauge-plate, .plate, .distribution { padding: 14px 16px; }
+.gauge-layout, .gauge-interior, .gauge-readout { padding-block: 10px; }
+.title-band { padding-block: 12px; margin-bottom: 6px; }
+.control, .hardware-key, .scope-glass { background-image: none; box-shadow: none; }
+@media (min-width: 900px) {
+  .enclosure, .deck { grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr); }
+}
