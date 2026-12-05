@@ -322,3 +322,10 @@
 .dashboard-header { padding-inline: calc(max(0px, (100% - 1140px) / 2) + 4.5vw); }
 @media (max-width: 640px) { .dashboard-header { padding-inline: 14px; } }
 .led-bar { height: 4px; }
+
+.allowance-summary { padding-block: 18px; border-block: 1px solid var(--border); }
+.allowance-summary h2 { font-size: clamp(26px, 3vw, 38px); line-height: 1.2; }
+.allowance-summary p, .usage-history p { color: var(--muted-foreground); font-size: 14px; }
+.allowance-summary button { text-decoration: underline; }
+.usage-history summary { padding-block: 16px; cursor: pointer; border-top: 1px solid var(--border); }
+.probe-details .channel { margin-block: 7px; }

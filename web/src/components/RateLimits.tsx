@@ -36,15 +36,16 @@ function ModelLimits({ sample, nowSec }: { sample: ModelRateLimitSample; nowSec:
   return <div className="probe">
     <div className="probe-title"><h3>{sample.model}</h3><span className="probe-state">
       <i className={`beacon ${state}`} />{rateStatusLabel(sample)}</span></div>
-    <Channel label="Uncached input" bucket={sample.input} />
-    <Channel label="Output" bucket={sample.output} />
-    <Channel label="Input burst" bucket={sample.input} reserve />
-    <Channel label="Output burst" bucket={sample.output} reserve />
     {empty && sample.status === "ok" && <p className="probe-alert">{empty} reserve empty — traffic draws on the per-minute bucket.</p>}
     {retry && <p className="probe-alert">{retry}</p>}
     {sample.error && <p className="probe-alert">{sample.status === "capacity" && "Upstream server unavailable. "}{sample.error}</p>}
     <details className="probe-details">
-      <summary>Probe details</summary>
+      <summary>Token limits and probe details</summary>
+    <Channel label="Uncached input" bucket={sample.input} />
+    <Channel label="Output" bucket={sample.output} />
+    <Channel label="Input burst" bucket={sample.input} reserve />
+    <Channel label="Output burst" bucket={sample.output} reserve />
+
       <p>{sample.api_id} · sampled {age < 60 ? `${age}s` : `${Math.round(age / 60)}m`} ago</p>
       {([["Input", sample.input], ["Output", sample.output]] as const).map(([name, bucket]) => {
         const pct = utilizationPct(bucket);
@@ -77,8 +78,8 @@ export function RateLimits({ samples, nowSec, resetTs, tz }: {
   const untilReset = resetTs && Number.isFinite(resetTs) ? Math.max(0, resetTs - nowSec) : null;
   return <div className="distribution">
     <Fasteners />
-    <div className="panel-label"><span>Distribution</span><span title={newest ? `Latest sample ${Math.max(0, nowSec - newest)}s ago` : "Waiting for first sample"}>30s probes</span></div>
-    <h2>Live per-model rate limits</h2>
+    <div className="panel-label"><span>Model probes</span><span title={newest ? `Latest sample ${Math.max(0, nowSec - newest)}s ago` : "Waiting for first sample"}>{newest ? "Last sampled " + Math.max(0, Math.floor((nowSec - newest) / 60)) + "m ago" : "Awaiting probe"}</span></div>
+    <h2>Model availability</h2>
     <div className="probe-grid">{ordered.map(sample => <ModelLimits key={sample.key} sample={sample} nowSec={nowSec} />)}</div>
     {!newest && <p className="probe-alert">Waiting for the first response-header sample.</p>}
     {shared && <div className="shared-limits">

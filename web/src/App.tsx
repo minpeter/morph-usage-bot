@@ -15,7 +15,6 @@ import {
 import { toast, Toaster } from "sonner";
 import { AccountDetailDialog } from "@/components/AccountDetailDialog";
 import { MorphBreakdown } from "@/components/MorphBreakdown";
-import { AllowanceDial, Fasteners } from "@/components/AllowanceDial";
 import { RateLimits } from "@/components/RateLimits";
 import { DisabledTrack, QuotaBar, StatusDot } from "@/components/QuotaPrimitives";
 import { Timeline } from "@/components/Timeline";
@@ -364,12 +363,6 @@ export default function App() {
     [accounts, selectedEmail]
   );
 
-  const nextRecovery = useMemo(() => {
-    const resets = data?.upcoming_resets ?? [];
-    const depleted = resets.find((r) => (r.window === "daily" || r.window === "weekly") && r.pct <= 0);
-    return depleted ?? resets.find((r) => r.window === "daily" || r.window === "weekly") ?? resets[0] ?? null;
-  }, [data?.upcoming_resets]);
-
   // Split cards into active/pending cards vs compact 1-line collapsed exhausted accounts
   const activeAccounts = useMemo(() => filtered.filter((a) => a.status !== "exhausted"), [filtered]);
   const exhaustedAccounts = useMemo(() => filtered.filter((a) => a.status === "exhausted"), [filtered]);
@@ -379,7 +372,8 @@ export default function App() {
     () => usageVerdict(pool.bestAccount, nowSec, tz),
     [pool.bestAccount, nowSec, tz]
   );
-  const morph = pool.bestAccount?.morph ?? accounts.find((a) => a.morph)?.morph ?? null;
+  const allowanceAccount = pool.bestAccount ?? accounts.find(a => a.morph) ?? accounts[0];
+  const morph = allowanceAccount?.morph;
   const today = morph?.days.find((d) => d.date === morph.ultraDailyAllowance?.date) ?? morph?.days.at(-1) ?? null;
   const cacheHitPct = today && today.inputTokens > 0 ? (today.cachedInputTokens / today.inputTokens) * 100 : null;
   const resetTs = morph?.ultraDailyAllowance?.resetsAt ? Date.parse(morph.ultraDailyAllowance.resetsAt) / 1000 : null;
@@ -538,33 +532,13 @@ export default function App() {
         </div>
 
         {data && <section className="deck" aria-label="Allowance and rate limits">
-          <div className="plate">
-            <Fasteners />
-            <div className="panel-label"><h2>Daily allowance</h2><span>{morph?.currency ?? "USD"} / 24h</span></div>
-            <div className="gauge-readout">
-              <AllowanceDial percent={pctLeft} />
-              <div className="budget">
-                <div className="eyebrow">Budget remaining</div>
-                <strong>{dailyLeft === null ? "—" : formatMoney(dailyLeft, morph?.currency)}</strong>
-                <div className="budget-limit">{dailyLimit === null ? "Awaiting allowance" : `left of ${formatMoney(dailyLimit, morph?.currency)}`}</div>
-                {pool.bestAccount && accounts.length > 1 && (
-                  <button className="best-account" type="button" onClick={() => setSelectedEmail(pool.bestAccount!.email)}>
-                    Use {shortEmail(pool.bestAccount.email)}
-                  </button>
-                )}
-                {accounts.length > 0 && !pool.bestAccount && <p className="text-xs">{verdict.text}</p>}
-              </div>
-            </div>
-            <dl className="plate-stats">
-              <div><dt>Today requests</dt><dd>{today?.requests.toLocaleString("en-US") ?? "—"}</dd></div>
-              <div><dt>Prompt cache</dt><dd>{cacheHitPct === null ? "—" : `${cacheHitPct.toFixed(1)}%`}</dd></div>
-              <div><dt>Next recovery</dt><dd>{nextRecovery ? <button type="button"
-                title={formatResetClock(nextRecovery.reset_ts, nowSec, tz)} onClick={() => setSelectedEmail(nextRecovery.email)}>
-                {fmtDeltaCompact(nextRecovery.reset_ts - nowSec)}
-              </button> : "—"}</dd></div>
-            </dl>
+          <div className="allowance-summary">
+            <h2>{dailyLeft === null ? "Allowance not reported" : formatMoney(dailyLeft, morph?.currency) + " remaining"}</h2>
+            <p>{dailyLimit !== null && <>of {formatMoney(dailyLimit, morph?.currency)} daily{pctLeft !== null && ` · ${Math.round(pctLeft)}%`} · </>}
+              {allowanceAccount && <button onClick={() => setSelectedEmail(allowanceAccount.email)}>{shortEmail(allowanceAccount.email)}</button>}</p>
+            <p>{resetTs && Number.isFinite(resetTs) ? resetTs > nowSec ? "Resets " + formatResetClock(resetTs, nowSec, tz) + " · " + fmtDeltaCompact(resetTs - nowSec) : "Awaiting allowance refresh" : "Reset time unavailable"}</p>
           </div>
-          <RateLimits samples={pool.bestAccount?.rate_limits ?? accounts.find(a => a.rate_limits)?.rate_limits}
+          <RateLimits samples={allowanceAccount?.rate_limits}
             nowSec={nowSec} resetTs={resetTs} tz={tz} />
         </section>}
 
@@ -797,6 +771,8 @@ export default function App() {
         </section>
 
         {data && accounts.length > 0 && (
+          <details className="usage-history"><summary>Usage history and refill timeline</summary>
+            <p>Requests today · {today?.requests.toLocaleString("en-US") ?? "—"}　 Prompt cache · {cacheHitPct === null ? "—" : cacheHitPct.toFixed(1) + "%"}</p>
           <Timeline
             accounts={accounts}
             items={data.upcoming_resets}
@@ -804,6 +780,7 @@ export default function App() {
             tz={tz}
             onSelectAccount={(email) => setSelectedEmail(email)}
           />
+          </details>
         )}
       </main>
 
