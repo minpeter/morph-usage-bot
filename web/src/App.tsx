@@ -522,11 +522,16 @@ export default function App() {
       <main className="instrument">
         {data && <section className="deck" aria-label="Allowance and rate limits">
           <div className="allowance-summary">
-            <h1>{dailyLeft === null ? "Allowance not reported" : <>{formatMoney(dailyLeft, morph?.currency)} <span>remaining</span></>}</h1>
-            <p>{dailyLimit !== null && dailySpent !== null && <>{formatMoney(dailySpent, morph?.currency)} spent of {formatMoney(dailyLimit, morph?.currency)} daily · </>}
+            <div className="balance-owner"><span>Daily allowance</span><div>
               {allowanceAccount && <button onClick={() => setSelectedEmail(allowanceAccount.email)}>{shortEmail(allowanceAccount.email)}</button>}
-              {accounts.length === 1 && allowanceAccount && <button className="ml-2" aria-label="Copy account email" onClick={e => handleCopyEmail(e, allowanceAccount.email)}><Copy size={13} /></button>}</p>
-            <p>{resetTs && Number.isFinite(resetTs) ? resetTs > nowSec ? "Resets " + formatResetClock(resetTs, nowSec, tz) + " · " + fmtDeltaCompact(resetTs - nowSec) : "Awaiting allowance refresh" : "Reset time unavailable"}</p>
+              {accounts.length === 1 && allowanceAccount && <button aria-label="Copy account email" onClick={e => handleCopyEmail(e, allowanceAccount.email)}><Copy size={14} /></button>}
+            </div></div>
+            <h1>{dailyLeft === null ? "Allowance not reported" : <>{formatMoney(dailyLeft, morph?.currency)} <span>remaining</span></>}</h1>
+            {dailyLimit !== null && dailySpent !== null && <div className="balance-scale">
+              {dailyLimit > 0 && <div className="balance-track" aria-hidden="true"><i style={{ width: Math.min(100, Math.max(0, dailySpent / dailyLimit * 100)) + "%" }} /></div>}
+              <p><strong>{formatMoney(dailySpent, morph?.currency)} spent</strong><span>{formatMoney(dailyLimit, morph?.currency)} limit</span></p>
+            </div>}
+            <p className="balance-reset">{resetTs && Number.isFinite(resetTs) ? resetTs > nowSec ? "Resets " + formatResetClock(resetTs, nowSec, tz) + " · " + fmtDeltaCompact(resetTs - nowSec) : "Awaiting allowance refresh" : "Reset time unavailable"}</p>
             {Object.values(allowanceAccount?.rate_limits ?? {}).filter(sample => sample.status !== "ok").map(sample =>
               <p className="limit-notice" key={sample.key}><strong>{sample.model}</strong> · {rateStatusLabel(sample)}{retryHint(sample, nowSec) && " · " + retryHint(sample, nowSec)}</p>)}
           </div>

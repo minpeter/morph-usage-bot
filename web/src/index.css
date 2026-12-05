@@ -355,3 +355,16 @@
   .mobile-usage dt { color: var(--muted-foreground); }
   .mobile-usage dd { text-align: right; }
 }
+
+.allowance-summary { --balance-ink: #123e33; --balance-rule: #acc6ba; color: var(--balance-ink); background: #e6efe8; padding: clamp(16px,2.5vw,30px); border: 0; }
+.dark .allowance-summary { --balance-ink: #cef0da; --balance-rule: #496759; background: #263c32; }
+.balance-owner, .balance-owner > div, .balance-scale p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.balance-owner { font-size: 14px; font-weight: 600; }
+.balance-owner > div { align-items: center; font-size: 13px; font-weight: 400; }
+.balance-owner button { padding: 4px; }
+.allowance-summary h1 { margin: clamp(14px,2.5vw,32px) 0 18px; font-variant-numeric: tabular-nums; }
+.balance-scale { max-width: 36rem; }
+.balance-track { background: var(--balance-rule); height: 6px; }
+.balance-track i { display: block; background: var(--balance-ink); height: 100%; }
+.balance-scale p { margin: 6px 0 0; color: inherit; font-size: 13px; }
+.allowance-summary .balance-reset { margin: 15px 0 0; color: inherit; font-size: 13px; }
