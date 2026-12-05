@@ -533,8 +533,12 @@ export default function App() {
               <p><strong>{formatMoney(dailySpent, morph?.currency)} spent</strong><span>{formatMoney(dailyLimit, morph?.currency)} limit</span></p>
             </div>}
             <p className="balance-reset">{resetTs && Number.isFinite(resetTs) ? resetTs > nowSec ? "Resets " + formatResetClock(resetTs, nowSec, tz) + " · " + fmtDeltaCompact(resetTs - nowSec) : "Awaiting allowance refresh" : "Reset time unavailable"}</p>
-            {Object.values(allowanceAccount?.rate_limits ?? {}).filter(sample => sample.status !== "ok").map(sample =>
-              <p className="limit-notice" key={sample.key}><strong>{sample.model}</strong> · {rateStatusLabel(sample)}{retryHint(sample, nowSec) && " · " + retryHint(sample, nowSec)}</p>)}
+            {Object.values(allowanceAccount?.rate_limits ?? {}).filter(sample => sample.status !== "ok").map(sample => {
+              const hint = retryHint(sample, nowSec);
+              return <p className="limit-notice" key={sample.key}>
+                <strong>{sample.model}</strong> · {rateStatusLabel(sample)}{hint && <span>{hint}</span>}
+              </p>;
+            })}
           </div>
           {accounts.length === 1 && morph && <>
             {allowanceAccount.last_error && <p className="limit-notice">{allowanceAccount.last_error}</p>}

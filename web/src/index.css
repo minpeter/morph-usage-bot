@@ -332,7 +332,7 @@
 
 .allowance-summary h1 { font-size: clamp(40px, 6vw, 74px); line-height: 1.12; letter-spacing: -.055em; font-weight: 550; }
 .allowance-summary h1 span { font-size: clamp(19px, 2vw, 26px); letter-spacing: -.03em; }
-.allowance-summary .limit-notice { color: var(--foreground); border-left: 3px solid var(--amber); padding-left: 10px; margin-top: 12px; }
+.allowance-summary .limit-notice { color: var(--foreground); border-top: 1px solid var(--balance-rule); padding-top: 10px; margin-top: 12px; }
 .limit-details > summary { padding: 12px 0; cursor: pointer; }
 
 .usage-period { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -390,3 +390,5 @@ details[open] > summary::before { transform: rotate(90deg); }
 .dashboard-header .control:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 .dashboard-header .control:disabled { opacity: .45; }
 header .official-mark { width: 24px; height: 24px; }
+
+.allowance-summary .limit-notice > span { display: block; margin-top: 2px; font-size: 13px; }

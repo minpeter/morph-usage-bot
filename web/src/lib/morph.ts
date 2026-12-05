@@ -48,16 +48,11 @@ export function retryHint(sample: ModelRateLimitSample, nowSec: number): string 
   if (sample.retry_after_secs === null || !["limited", "daily_limit", "capacity"].includes(sample.status)) {
     return null;
   }
-  if (sample.status === "daily_limit") {
-    const left = Math.max(0, sample.sampled_at + sample.retry_after_secs - nowSec);
-    return left > 0 ? `Resets in ${fmtDeltaCompact(left)}` : "Resets soon";
-  }
-  if (sample.status === "limited") {
-    const left = Math.max(0, sample.sampled_at + sample.retry_after_secs - nowSec);
-    return left >= 60 ? `Retry-After ${fmtDeltaCompact(left)}` : `Retry-After ${left}s`;
-  }
-  // Server 429 backoff is not proof of recovery: do not repeat a misleading countdown.
-  return `Backoff ${sample.retry_after_secs}s suggested · next sample in 30s`;
+  const left = Math.max(0, sample.sampled_at + sample.retry_after_secs - nowSec);
+  if (left === 0) return "Awaiting next check";
+  const wait = left >= 60 ? fmtDeltaCompact(left) : left + "s";
+  if (sample.status === "daily_limit") return "Expected reset in " + wait;
+  return "Retry in " + wait;
 }
 
 export function rateStatusLabel(sample: ModelRateLimitSample): string {

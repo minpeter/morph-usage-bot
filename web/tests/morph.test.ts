@@ -126,17 +126,18 @@ test("status labels separate daily budget, per-minute limits, and upstream outag
 
 test("retry hints format daily resets, rate-limit countdowns, and capacity backoffs cleanly", () => {
   const daily = sample({ status: "daily_limit", retry_after_secs: 39_977 });
-  expect(retryHint(daily, 1_000)).toBe("Resets in 11h06m");
-  expect(retryHint(daily, 50_000)).toBe("Resets soon");
+  expect(retryHint(daily, 1_000)).toBe("Expected reset in 11h06m");
+  expect(retryHint(daily, 50_000)).toBe("Awaiting next check");
 
   const limited = sample({ status: "limited", retry_after_secs: 10 });
-  expect(retryHint(limited, 1_000)).toBe("Retry-After 10s");
-  expect(retryHint(limited, 1_005)).toBe("Retry-After 5s");
-  expect(retryHint(limited, 1_010)).toBe("Retry-After 0s");
+  expect(retryHint(limited, 1_000)).toBe("Retry in 10s");
+  expect(retryHint(limited, 1_005)).toBe("Retry in 5s");
+  expect(retryHint(limited, 1_010)).toBe("Awaiting next check");
 
   const capacity = sample({ status: "capacity", retry_after_secs: 10 });
-  expect(retryHint(capacity, 1_000)).toBe("Backoff 10s suggested · next sample in 30s");
-  expect(retryHint(capacity, 1_005)).toBe("Backoff 10s suggested · next sample in 30s");
+  expect(retryHint(capacity, 1_000)).toBe("Retry in 10s");
+  expect(retryHint(capacity, 1_005)).toBe("Retry in 5s");
+  expect(retryHint(capacity, 1_011)).toBe("Awaiting next check");
 
   expect(retryHint(sample(), 1_000)).toBeNull();
   expect(retryHint(sample({ status: "capacity", retry_after_secs: null }), 1_000)).toBeNull();
