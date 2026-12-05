@@ -486,19 +486,19 @@ export default function App() {
           <button
             type="button"
             disabled={refreshMutation.isPending || data?.refreshing || cooldownLeft > 0}
+            aria-label={refreshMutation.isPending || data?.refreshing
+                ? "Polling accounts"
+                : cooldownLeft > 0
+                  ? `Refresh available in ${cooldownLeft}s`
+                  : "Refresh"}
+              title="Refresh accounts"
             onClick={() => refreshMutation.mutate()}
             className="control"
           >
             <RefreshCw
               className={cn("h-3.5 w-3.5", (refreshMutation.isPending || data?.refreshing) && "animate-spin")}
             />
-            <span className="tnum">
-              {refreshMutation.isPending || data?.refreshing
-                ? "Polling"
-                : cooldownLeft > 0
-                  ? `${cooldownLeft}s`
-                  : "Refresh"}
-            </span>
+
           </button>
 
           <button
@@ -515,7 +515,7 @@ export default function App() {
             ) : (
               <Moon className="h-3.5 w-3.5" />
             )}
-            <span className="theme-label">Theme</span>
+
           </button>
         </div>
       </header>

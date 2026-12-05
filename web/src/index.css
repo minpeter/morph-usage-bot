@@ -245,7 +245,7 @@
   .deck { grid-template-columns: minmax(0,1fr); padding: 6px; gap: 7px; }
   .gauge-readout { padding: 18px 0; }
   .plate, .distribution { padding: 22px 19px; }
-  .brand-group { display: grid; grid-template-columns: 21px auto; gap: 0 8px; }
+  .brand-group { display: grid; grid-template-columns: max-content auto; gap: 4px 9px; }
   .brand-mark { width: 21px; height: 25px; }
   .brand-name { font-size: 21px; }
   .sync-status { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; flex-wrap: wrap; }
@@ -380,3 +380,13 @@ details[open] > summary::before { transform: rotate(90deg); }
 
 .mobile-usage details summary { align-items: center; justify-content: flex-start; gap: 0; }
 .mobile-usage details summary strong { margin-inline-start: auto; padding-inline-start: 12px; }
+
+.dashboard-header .control {
+  display: inline-grid; place-items: center; width: 44px; height: 44px;
+  padding: 0; border: 0; border-radius: 4px; color: inherit; background: transparent; box-shadow: none;
+}
+.dashboard-header .control svg { width: 17px; height: 17px; }
+.dashboard-header .control:hover:enabled { background: color-mix(in srgb, currentColor 7%, transparent); }
+.dashboard-header .control:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.dashboard-header .control:disabled { opacity: .45; }
+header .official-mark { width: 24px; height: 24px; }
