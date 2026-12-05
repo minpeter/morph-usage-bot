@@ -334,3 +334,9 @@
 .allowance-summary h1 span { font-size: clamp(19px, 2vw, 26px); letter-spacing: -.03em; }
 .allowance-summary .limit-notice { color: var(--foreground); border-left: 3px solid var(--amber); padding-left: 10px; margin-top: 12px; }
 .limit-details > summary { padding: 12px 0; cursor: pointer; }
+
+.usage-period { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.usage-period h3 { font: 600 18px var(--font-sans); letter-spacing: -.025em; }
+.usage-period button { padding: 5px 8px; color: var(--muted-foreground); font-size: 14px; }
+.usage-period button[aria-pressed="true"] { color: var(--foreground); box-shadow: inset 0 -2px currentColor; }
+.period-date { color: var(--muted-foreground); font-size: 12px; }

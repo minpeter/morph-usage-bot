@@ -524,16 +524,21 @@ export default function App() {
           <div className="allowance-summary">
             <h1>{dailyLeft === null ? "Allowance not reported" : <>{formatMoney(dailyLeft, morph?.currency)} <span>remaining</span></>}</h1>
             <p>{dailyLimit !== null && dailySpent !== null && <>{formatMoney(dailySpent, morph?.currency)} spent of {formatMoney(dailyLimit, morph?.currency)} daily · </>}
-              {allowanceAccount && <button onClick={() => setSelectedEmail(allowanceAccount.email)}>{shortEmail(allowanceAccount.email)}</button>}</p>
+              {allowanceAccount && <button onClick={() => setSelectedEmail(allowanceAccount.email)}>{shortEmail(allowanceAccount.email)}</button>}
+              {accounts.length === 1 && allowanceAccount && <button className="ml-2" aria-label="Copy account email" onClick={e => handleCopyEmail(e, allowanceAccount.email)}><Copy size={13} /></button>}</p>
             <p>{resetTs && Number.isFinite(resetTs) ? resetTs > nowSec ? "Resets " + formatResetClock(resetTs, nowSec, tz) + " · " + fmtDeltaCompact(resetTs - nowSec) : "Awaiting allowance refresh" : "Reset time unavailable"}</p>
             {Object.values(allowanceAccount?.rate_limits ?? {}).filter(sample => sample.status !== "ok").map(sample =>
               <p className="limit-notice" key={sample.key}><strong>{sample.model}</strong> · {rateStatusLabel(sample)}{retryHint(sample, nowSec) && " · " + retryHint(sample, nowSec)}</p>)}
           </div>
+          {accounts.length === 1 && morph && <>
+            {allowanceAccount.last_error && <p className="limit-notice">{allowanceAccount.last_error}</p>}
+            <MorphBreakdown usage={morph} />
+          </>}
           <details className="limit-details"><summary>Model status and token limits</summary><RateLimits samples={allowanceAccount?.rate_limits}
             nowSec={nowSec} resetTs={resetTs} tz={tz} /></details>
         </section>}
 
-        <section className="accounts-deck">
+        {(accounts.length !== 1 || !morph) && <section className="accounts-deck">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {showTabs ? (
               <div className="flex items-center gap-4 text-xs">
@@ -759,7 +764,7 @@ export default function App() {
               })}
             </div>
           )}
-        </section>
+        </section>}
 
         {data && accounts.length > 0 && (
           <details className="usage-history"><summary>Usage history and refill timeline</summary>

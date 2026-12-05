@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { compactCount, formatMoney, modelRowKey, monthModels, sumModels, totalUncachedTokens } from "@/lib/morph";
 import type { MorphCounts, MorphDayUsage, MorphModelUsage, MorphUsage } from "@/lib/types";
 
@@ -40,7 +41,7 @@ function UsageTable({
         <thead>
           <tr className="border-b border-border/60 text-xs text-muted-foreground">
             <th className="pb-2 pr-4 font-medium">Model</th>
-            <th className="px-3 pb-2 text-right font-medium">Request trend</th>
+            {days.length > 0 && <th className="px-3 pb-2 text-right font-medium">Request trend</th>}
             <th className="px-3 pb-2 text-right font-medium">Requests</th>
             <th className="px-3 pb-2 text-right font-medium" title="Input tokens minus cached input tokens">
               Uncached input
@@ -53,7 +54,7 @@ function UsageTable({
         <tbody className="divide-y divide-border/50">
           {models.length === 0 ? (
             <tr>
-              <td colSpan={7} className="py-4 text-muted-foreground">
+              <td colSpan={days.length ? 7 : 6} className="py-4 text-muted-foreground">
                 {emptyLabel}
               </td>
             </tr>
@@ -66,8 +67,8 @@ function UsageTable({
                     {model.includedInPlan ? "Included in Ultra" : formatMoney(model.spend, currency)}
                   </div>
                 </td>
-                <td><RequestTrace label={`${model.model} daily requests, ${days[0]?.date} to ${days.at(-1)?.date}`}
-                  values={days.map(day => day.models.find(m => modelRowKey(m) === modelRowKey(model))?.requests ?? 0)} /></td>
+                {days.length > 0 && <td><RequestTrace label={`${model.model} daily requests, ${days[0]?.date} to ${days.at(-1)?.date}`}
+                  values={days.map(day => day.models.find(m => modelRowKey(m) === modelRowKey(model))?.requests ?? 0)} /></td>}
                 <td className="px-3 py-2.5 text-right tnum">{model.requests.toLocaleString()}</td>
                 <td className="px-3 py-2.5 text-right tnum">{tokens(totalUncachedTokens(model))}</td>
                 <td className="px-3 py-2.5 text-right tnum">{tokens(model.cachedInputTokens)}</td>
@@ -81,7 +82,7 @@ function UsageTable({
           <tfoot>
             <tr className="border-t border-border text-muted-foreground">
               <td className="pt-2.5 font-medium text-foreground">Total</td>
-              <td><RequestTrace values={days.map(d => d.requests)} label="Daily requests across all models" /></td>
+              {days.length > 0 && <td><RequestTrace values={days.map(d => d.requests)} label="Daily requests across all models" /></td>}
               <td className="px-3 pt-2.5 text-right tnum">{total.requests.toLocaleString()}</td>
               <td className="px-3 pt-2.5 text-right tnum">{tokens(totalUncachedTokens(total))}</td>
               <td className="px-3 pt-2.5 text-right tnum">{tokens(total.cachedInputTokens)}</td>
@@ -97,55 +98,38 @@ function UsageTable({
 
 /** Exact per-model traffic. This never pretends to be a separate daily quota. */
 export function MorphBreakdown({ usage }: { usage: MorphUsage }) {
+  const [period, setPeriod] = useState<"day" | "month">("day");
   const allowance = usage.ultraDailyAllowance;
-  const today = usage.days.find((d) => d.date === allowance?.date) ?? usage.days.at(-1) ?? null;
+  const dayDate = allowance?.date ?? new Date().toISOString().slice(0, 10);
+  const today = usage.days.find(d => d.date === dayDate) ?? null;
   const models = today?.models ?? [];
   const monthRollup = monthModels(usage);
   // Prefer the API aggregate when populated; fall back to summing the per-model rollup.
   const monthTotal = usage.total.requests > 0 ? usage.total : sumModels(monthRollup);
-  const monthCachePct =
-    monthTotal.inputTokens > 0 ? (monthTotal.cachedInputTokens / monthTotal.inputTokens) * 100 : null;
   const days = [...usage.days].sort((a, b) => a.date.localeCompare(b.date));
   const recentDays = [...days].reverse();
 
   return (
     <div className="breakdown">
       <article className="register">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-          Usage today <span className="normal-case tracking-normal">· {today?.date ?? "—"} UTC</span>
-        </h3>
-        {allowance && (
-          <p className="text-xs text-muted-foreground tnum">
-            {formatMoney(allowance.spent, usage.currency)} used ·{" "}
-            {formatMoney(Math.max(0, allowance.limit - allowance.spent), usage.currency)} left of{" "}
-            {formatMoney(allowance.limit, usage.currency)}
-          </p>
-        )}
-      </div>
-
-      <UsageTable days={days} models={models} total={today} currency={usage.currency} emptyLabel="No model activity reported today." />
-
-      </article>
-      <article className="register">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            Month to date <span className="normal-case tracking-normal">· {usage.start} – {usage.end}</span>
-          </h3>
-          <p className="text-xs text-muted-foreground tnum">
-            {monthTotal.requests.toLocaleString()} requests · {tokens(monthTotal.inputTokens)} input
-            {monthCachePct !== null ? ` (${monthCachePct.toFixed(1)}% cached)` : ""} ·{" "}
-            {tokens(monthTotal.outputTokens)} output · {formatMoney(monthTotal.spend, usage.currency)} actual spend
-          </p>
+        <div className="usage-period">
+          <h3>Model usage</h3>
+          <div role="group" aria-label="Usage period">
+            <button aria-pressed={period === "day"} onClick={() => setPeriod("day")}>Today</button>
+            <button aria-pressed={period === "month"} onClick={() => setPeriod("month")}>Month to date</button>
+          </div>
         </div>
-        <UsageTable days={days} models={monthRollup} total={monthTotal} currency={usage.currency} emptyLabel="No usage recorded in this period." />
+        <p className="period-date">{period === "day" ? dayDate : usage.start + " – " + usage.end} UTC</p>
+        <UsageTable days={period === "day" ? [] : days} models={period === "day" ? models : monthRollup}
+          total={period === "day" ? today : monthTotal} currency={usage.currency}
+          emptyLabel="No model activity reported in this period." />
       </article>
 
       {recentDays.length > 0 && (
-        <article className="register">
-          <h3 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+        <details className="register">
+          <summary className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
             Daily history <span className="normal-case tracking-normal">· {recentDays.length} days (UTC)</span>
-          </h3>
+          </summary>
           <RequestTrace values={days.map(d => d.requests)} label="Daily request history, oldest to newest" />
           <div className="table-scroll" role="region" tabIndex={0} aria-label="Scrollable usage table">
             <table className="w-full min-w-[680px] border-collapse text-left text-xs">
@@ -178,7 +162,7 @@ export function MorphBreakdown({ usage }: { usage: MorphUsage }) {
               </tbody>
             </table>
           </div>
-        </article>
+        </details>
       )}
     </div>
   );
